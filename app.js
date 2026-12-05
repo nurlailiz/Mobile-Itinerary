@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '1.8';
+  const APP_VERSION = '1.9';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -480,8 +480,10 @@
 
       <div class="toolbar">
         <div class="day-title">
-          ${esc(day.title || (date ? fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' }) : `Day ${di + 1}`))}
-          <button id="editDay" aria-label="Edit day">✎</button>
+          <div class="dt-row">
+            <span class="dt-text">${esc(day.title || (date ? fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' }) : `Day ${di + 1}`))}</span>
+            <button id="editDay" aria-label="Edit day">✎</button>
+          </div>
           ${(() => { const pr = dayProgress(items); return items.length ? `<small class="day-progress">✓ ${pr.done}/${pr.total} done${pr.skipped ? ` · ✕ ${pr.skipped} didn’t happen` : ''}</small>` : ''; })()}
         </div>
         <div class="seg" role="tablist">
@@ -1484,7 +1486,7 @@
     const dlg = document.createElement('dialog');
     dlg.className = 'sheet';
     dlg.innerHTML = `<form method="dialog">
-      <div class="sheet-handle"></div>
+      <div class="sheet-handle" tabindex="-1" autofocus></div>
       <h2>💸 Spending summary</h2>
       <p class="muted-note">All amounts converted to ${esc(trip.base)}.</p>
       <table class="summary-table"><tbody>

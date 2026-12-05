@@ -112,8 +112,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .day-tab.add { font-size: 1.3rem; font-weight: 600; padding: 8px 16px; color: var(--brand); }
 
 .toolbar { display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; }
-.toolbar .day-title { flex: 1; min-width: 0; font-weight: 600; font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toolbar .day-title button { border: 0; background: none; padding: 0; color: var(--muted); font-size: .85rem; margin-left: 4px; }
+.toolbar .day-title { flex: 1; min-width: 0; font-weight: 600; font-size: .95rem; }
+.toolbar .dt-row { display: flex; align-items: center; min-width: 0; }
+/* long titles get "…" but the ✎ button always stays visible */
+.toolbar .dt-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar .day-title button { flex: none; border: 0; background: none; padding: 4px 6px; color: var(--muted); font-size: .85rem; }
+.toolbar .day-progress { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seg { display: flex; background: var(--surface-2); border-radius: 999px; padding: 3px; }
 .seg button { border: 0; background: none; padding: 6px 12px; border-radius: 999px; font-size: .85rem; font-weight: 600; color: var(--muted); }
 .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
@@ -218,8 +222,13 @@ textarea { resize: vertical; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; border: 1.5px solid var(--line); background: var(--bg); border-radius: 999px; padding: 6px 12px; font-size: .88rem; }
 .chip.on { border-color: var(--brand); background: var(--brand-soft); font-weight: 600; }
-.sheet-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.sheet-actions .spacer { flex: 1; }
+/* Two rows: small extras (Delete, Duplicate) on top, then Cancel + Save filling the width */
+.sheet-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+.sheet-actions .spacer { flex: 1 0 100%; height: 0; margin-top: -8px; }
+.sheet-actions .spacer ~ .btn { flex: 1 1 0; padding: 13px 18px; font-size: 1rem; }
+.sheet-actions .spacer ~ .btn.ghost { background: var(--surface-2); }
+.sheet-actions .spacer:first-child { display: none; }
+.sheet-handle:focus { outline: none; }
 
 /* ---------- Menu ---------- */
 .menu {
