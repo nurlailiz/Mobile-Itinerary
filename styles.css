@@ -436,3 +436,24 @@ details.more[hidden] { display: none; }
 .alloc-bal b.warn { color: var(--danger); }
 .meter.small { display: block; height: 5px; margin-top: 5px; max-width: 220px; }
 .from-alloc { display: block; color: var(--brand); }
+
+/* ---------- Done / didn't happen ---------- */
+.card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.status-btns { display: inline-flex; gap: 6px; flex: none; }
+.status-btns button {
+  width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--surface);
+  color: var(--muted); font-size: 1rem; font-weight: 700; display: grid; place-items: center; padding: 0;
+}
+.status-btns .st-done.on { background: #16a34a; border-color: #16a34a; color: #fff; }
+.status-btns .st-skip.on { background: #64748b; border-color: #64748b; color: #fff; }
+.st-label { text-transform: none; letter-spacing: 0; }
+.card.done .st-label { color: #16a34a; }
+.card.done::after { content: ''; position: absolute; inset: 0; border: 3px solid #16a34a; border-radius: 28px; pointer-events: none; }
+.card.skipped .activity, .card.skipped .time, .card.skipped .until { text-decoration: line-through; color: var(--muted); }
+.card.skipped .row, .card.skipped .time { opacity: .55; }
+.card.skipped::before { background: #94a3b8; }
+tr.done td:not(.st-col) { background: color-mix(in srgb, #16a34a 8%, transparent); }
+tr.skipped td:not(.st-col) { color: var(--muted); text-decoration: line-through; opacity: .7; }
+th.st-col, td.st-col { width: 1%; white-space: nowrap; }
+td.st-col .status-btns button { width: 30px; height: 30px; font-size: .85rem; }
+.day-progress { display: block; font-size: .78rem; font-weight: 600; color: var(--muted); margin-top: 2px; }

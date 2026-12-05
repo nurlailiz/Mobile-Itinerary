@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '1.7';
+  const APP_VERSION = '1.8';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -125,6 +125,8 @@
           ? it.fees.map(fee).filter((f) => f.amount > 0)
           : (num(it?.fee) > 0 ? [{ id: uid(), label: '', amount: num(it.fee), currency }] : []),
         remarks: String(it?.remarks || ''),
+        // '' = planned, 'done' = ticked off, 'skipped' = didn't happen
+        status: ['done', 'skipped'].includes(it?.status) ? it.status : '',
       })),
       spend: (Array.isArray(d?.spend) ? d.spend : []).map((s) => ({
         id: id(s?.id), item: String(s?.item || 'Item'), amount: num(s?.amount),
@@ -266,7 +268,20 @@
     const rm = fmtMoney(baseAmount, trip.base, true);
     return r ? dualHTML(fmtMoney(baseAmount / r, code), rm, cls) : dualHTML(rm, '', cls);
   }
-  const itemFees = (items) => items.flatMap((it) => it.fees);
+  const itemFees = (items) => items.filter((it) => it.status !== 'skipped').flatMap((it) => it.fees);
+  const STATUS = { done: { icon: '✓', label: 'Done' }, skipped: { icon: '✕', label: 'Didn’t happen' } };
+  // "✓ 3/5 done" for a day (skipped ones are left out of the count)
+  function dayProgress(items) {
+    const planned = items.filter((it) => it.status !== 'skipped');
+    const done = planned.filter((it) => it.status === 'done').length;
+    const skipped = items.length - planned.length;
+    return { done, total: planned.length, skipped };
+  }
+  // Tick / skip buttons; tapping the active one again puts it back to planned
+  const statusButtons = (it) => `<span class="status-btns" role="group" aria-label="Status">
+      <button type="button" class="st-done ${it.status === 'done' ? 'on' : ''}" data-status="done" aria-pressed="${it.status === 'done'}" aria-label="Mark as done">✓</button>
+      <button type="button" class="st-skip ${it.status === 'skipped' ? 'on' : ''}" data-status="skipped" aria-pressed="${it.status === 'skipped'}" aria-label="Mark as didn't happen">✕</button>
+    </span>`;
   const tripFees = (trip) => trip.days.flatMap((d) => itemFees(d.items));
   const tripSpend = (trip) => trip.days.flatMap((d) => d.spend);
   function tripCurrencies(trip) {
@@ -467,6 +482,7 @@
         <div class="day-title">
           ${esc(day.title || (date ? fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' }) : `Day ${di + 1}`))}
           <button id="editDay" aria-label="Edit day">✎</button>
+          ${(() => { const pr = dayProgress(items); return items.length ? `<small class="day-progress">✓ ${pr.done}/${pr.total} done${pr.skipped ? ` · ✕ ${pr.skipped} didn’t happen` : ''}</small>` : ''; })()}
         </div>
         <div class="seg" role="tablist">
           <button class="${ui.view === 'cards' ? 'on' : ''}" data-view="cards">Cards</button>
@@ -501,7 +517,9 @@
     document.onkeydown = null;
     if (ui.view === 'cards') wireDeck(trip, day, items);
     else {
-      app.querySelectorAll('tr[data-item]').forEach((tr) => tr.addEventListener('click', () => {
+      app.querySelectorAll('tr[data-item]').forEach((tr) => tr.addEventListener('click', (e) => {
+        const st = e.target.closest('[data-status]');
+        if (st) { setStatus(trip, items.find((x) => x.id === tr.dataset.item), st.dataset.status); return; }
         openItemDialog(trip, day, items.find((x) => x.id === tr.dataset.item));
       }));
       $('#sheetAdd')?.addEventListener('click', () => openItemDialog(trip, day));
@@ -665,7 +683,7 @@
         <ul class="spend-list">
           ${trip.days.map((d, i) => `<li><button class="spend-item" data-goday="${i}">
             <span class="cat-ic">${i + 1}</span>
-            <div class="what"><b>${esc(d.title || 'Day ' + (i + 1))}</b><small>${esc(fmtDate(dayDate(trip, i)) || '')}${dayDate(trip, i) ? ' · ' : ''}${plural(d.items.length, 'activity', 'activities')}</small></div>
+            <div class="what"><b>${esc(d.title || 'Day ' + (i + 1))}</b><small>${esc(fmtDate(dayDate(trip, i)) || '')}${dayDate(trip, i) ? ' · ' : ''}${plural(d.items.length, 'activity', 'activities')}${(() => { const pr = dayProgress(d.items); return pr.done ? ` · ✓ ${pr.done}/${pr.total}` : ''; })()}</small></div>
             <div class="amt"><b>${esc(fmtBase(trip, sumBase(trip, d.spend)))}</b><small>🎫 transport ${esc(fmtDual(trip, itemFees(d.items)))}</small></div>
           </button></li>`).join('')}
         </ul>
@@ -726,8 +744,11 @@
       <div class="deck" id="deck">
         ${items.map((it, i) => {
           const m = modeOf(it.legs[0]?.mode);
-          return `<button class="card" data-item="${it.id}" style="--accent:${m.color}">
-            <div class="idx">Stop ${i + 1} of ${n}</div>
+          return `<div class="card ${it.status}" data-item="${it.id}" style="--accent:${m.color}" role="button" tabindex="0">
+            <div class="card-top">
+              <div class="idx">Stop ${i + 1} of ${n}${it.status ? ` · <span class="st-label">${STATUS[it.status].icon} ${STATUS[it.status].label}</span>` : ''}</div>
+              ${statusButtons(it)}
+            </div>
             <div class="time ${it.time ? '' : 'none'}">${it.time ? esc(fmtTime(it.time)) : 'Any time'}</div>
             ${it.endTime ? `<div class="until">until ${esc(fmtTime(it.endTime))}</div>` : ''}
             <div class="activity">${esc(it.activity)}</div>
@@ -748,7 +769,7 @@
             </div>
             <div class="grow"></div>
             <div class="hint">Tap to edit · swipe for next</div>
-          </button>`;
+          </div>`;
         }).join('')}
         <button class="card add-card" id="deckAdd">
           <div class="plus">+</div>
@@ -801,10 +822,15 @@
       raf = requestAnimationFrame(() => setCurrent(nearest()));
     }, { passive: true });
 
-    cards.forEach((c, k) => c.addEventListener('click', () => {
+    cards.forEach((c, k) => c.addEventListener('click', (e) => {
+      const st = e.target.closest('[data-status]');
+      if (st) { setStatus(trip, items.find((x) => x.id === c.dataset.item), st.dataset.status); return; }
       if (k !== current) { goTo(k); return; } // tapping a side card brings it to the front
       if (c.id === 'deckAdd') openItemDialog(trip, day);
       else openItemDialog(trip, day, items.find((x) => x.id === c.dataset.item));
+    }));
+    cards.forEach((c) => c.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target === c) { e.preventDefault(); c.click(); }
     }));
     $('#prevCard').addEventListener('click', () => goTo(current - 1));
     $('#nextCard').addEventListener('click', () => goTo(current + 1));
@@ -822,14 +848,22 @@
     };
   }
 
+  function setStatus(trip, it, status) {
+    if (!it) return;
+    it.status = it.status === status ? '' : status;
+    save(); renderTrip(trip);
+    toast(it.status === 'done' ? `✓ Done: ${it.activity}` : it.status === 'skipped' ? `✕ Didn’t happen: ${it.activity}` : 'Back to planned');
+  }
+
   function sheetHTML(trip, items) {
     return `
       <div class="table-wrap">
         <table>
-          <thead><tr><th>#</th><th>Time</th><th>Activity</th><th>Transport</th><th class="fee">Transport fees</th><th>Remarks</th></tr></thead>
+          <thead><tr><th class="st-col">Status</th><th>#</th><th>Time</th><th>Activity</th><th>Transport</th><th class="fee">Transport fees</th><th>Remarks</th></tr></thead>
           <tbody>
             ${items.map((it, i) => {
-              return `<tr data-item="${it.id}">
+              return `<tr data-item="${it.id}" class="${it.status}">
+                <td class="st-col">${statusButtons(it)}</td>
                 <td>${i + 1}</td>
                 <td class="t">${esc(fmtTime(it.time) || '—')}${it.endTime ? `<br><small>→ ${esc(fmtTime(it.endTime))}</small>` : ''}</td>
                 <td><b>${esc(it.activity)}</b></td>
@@ -1625,7 +1659,7 @@
     const date = dayDate(trip, i);
     const lines = [`${trip.name} — Day ${i + 1}${date ? ' (' + fmtDate(date) + ')' : ''}${d.title ? ': ' + d.title : ''}`, ''];
     sortItems(d.items).forEach((it) => {
-      lines.push(`${it.time ? fmtTime(it.time) + (it.endTime ? '–' + fmtTime(it.endTime) : '') : '•'}  ${it.activity}`);
+      lines.push(`${it.status === 'done' ? '✅ ' : it.status === 'skipped' ? '❌ ' : ''}${it.time ? fmtTime(it.time) + (it.endTime ? '–' + fmtTime(it.endTime) : '') : '•'}  ${it.activity}${it.status === 'skipped' ? ' (didn’t happen)' : ''}`);
       if (it.legs.length) lines.push(`   ${legsText(it.legs)}`);
       it.fees.forEach((f) => lines.push(`   🎫 ${f.label ? f.label + ': ' : ''}${fmtMoney(f.amount, f.currency)}`));
       if (it.remarks) lines.push(`   📝 ${it.remarks}`);
