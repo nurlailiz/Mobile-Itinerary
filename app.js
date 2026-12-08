@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '1.9';
+  const APP_VERSION = '2.0';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -556,15 +556,15 @@
   }
 
   // ---------- Overview dashboard ----------
-  function moneyRow(trip, x, attr, sub) {
+  function moneyRow(trip, x, attr, sub, extra = '') {
     const v = toBase(trip, x.amount, x.currency);
     const c = catOf(x.category);
-    return `<li><button class="spend-item" ${attr}="${x.id}">
+    return `<li class="${extra ? 'has-more' : ''}"><button class="spend-item" ${attr}="${x.id}">
       <span class="cat-ic" style="--accent:${c.color}">${c.icon}</span>
       <div class="what"><b>${esc(x.item)}</b><small>${sub}</small></div>
       <div class="amt"><b>${esc(fmtMoney(x.amount, x.currency))}</b>
         ${x.currency !== trip.base ? `<small>${v == null ? '<span class="warn">set rate</span>' : '≈ ' + esc(fmtMoney(v, trip.base, true))}</small>` : ''}</div>
-    </button></li>`;
+    </button>${extra}</li>`;
   }
 
   // How much of an allocation is used by spending linked to it, in the allocation's own currency
@@ -668,7 +668,8 @@
         ${trip.allocs.length ? `<ul class="spend-list">${trip.allocs.map((a) => moneyRow(trip, a, 'data-alloc', `${[
           a.item.toLowerCase() !== catOf(a.category).label.toLowerCase() ? esc(catOf(a.category).label) : '',
           a.forWho ? `for <b class="for-who">${esc(a.forWho)}</b>` : '',
-        ].filter(Boolean).join(' · ')}${allocBalanceHTML(trip, a)}`)).join('')}</ul>`
+        ].filter(Boolean).join(' · ')}${allocBalanceHTML(trip, a)}`,
+        `<button class="row-more" data-alloc-edit="${a.id}" aria-label="Edit ${esc(a.item)}">⋯</button>`)).join('')}</ul>`
           : '<div class="spend-empty">Set aside money for things like meals, lodging, transport and shopping.</div>'}
         <button class="btn add-row-btn" id="addAlloc">+ Add allocation</button>
         <div class="spend-foot">
@@ -702,8 +703,11 @@
     }));
     app.querySelectorAll('[data-cost]').forEach((b) => b.addEventListener('click', () =>
       openMoneyDialog('cost', trip, trip.costs, trip.costs.find((x) => x.id === b.dataset.cost))));
+    // Tap an allocation → see the spending taken from it; ⋯ → edit the allocation
     app.querySelectorAll('[data-alloc]').forEach((b) => b.addEventListener('click', () =>
-      openMoneyDialog('alloc', trip, trip.allocs, trip.allocs.find((x) => x.id === b.dataset.alloc))));
+      openAllocDetail(trip, trip.allocs.find((x) => x.id === b.dataset.alloc))));
+    app.querySelectorAll('[data-alloc-edit]').forEach((b) => b.addEventListener('click', () =>
+      openMoneyDialog('alloc', trip, trip.allocs, trip.allocs.find((x) => x.id === b.dataset.allocEdit))));
     app.querySelectorAll('[data-goday]').forEach((b) => b.addEventListener('click', () => {
       ui.dayIndex[trip.id] = Number(b.dataset.goday); renderTrip(trip); window.scrollTo(0, 0);
     }));
@@ -1477,6 +1481,60 @@
   $('#ratesCancel').addEventListener('click', () => ratesDialog.close());
 
   // ---------- Spending summary ----------
+  // ---------- Allocation detail: the spending taken from one allocation ----------
+  function openAllocDetail(trip, a) {
+    if (!a) return;
+    const u = allocUsage(trip, a);
+    const pct = a.amount ? Math.min(100, (u.used / a.amount) * 100) : 0;
+    const rm = (amt, code) => { const v = toBase(trip, amt, code); return code !== trip.base && v != null ? `≈ ${fmtMoney(v, trip.base, true)}` : ''; };
+    // linked spending in day order, remembering which day each belongs to
+    const rows = [];
+    trip.days.forEach((d, di) => d.spend.forEach((s) => { if (s.allocId === a.id) rows.push({ s, d, di }); }));
+    const dlg = document.createElement('dialog');
+    dlg.className = 'sheet';
+    dlg.innerHTML = `<form method="dialog">
+      <div class="sheet-handle" tabindex="-1" autofocus></div>
+      <h2>${esc(allocName(a))}</h2>
+      <div class="alloc-sum">
+        <div class="line"><span>Allocated</span>${dualHTML(fmtMoney(a.amount, a.currency), rm(a.amount, a.currency).replace('≈ ', ''))}</div>
+        <div class="line"><span>Used</span>${dualHTML(fmtMoney(u.used, a.currency), rm(u.used, a.currency).replace('≈ ', ''))}</div>
+        <span class="meter"><i style="width:${pct}%" class="${u.left < 0 ? 'over' : ''}"></i></span>
+        <div class="line grand"><span>${u.left < 0 ? 'Over by' : 'Left'}</span>${dualHTML(fmtMoney(Math.abs(u.left), a.currency), rm(Math.abs(u.left), a.currency).replace('≈ ', ''), u.left < 0 ? 'warn' : '')}</div>
+      </div>
+      <h3 class="list-title">Spending from this allocation <span>(${rows.length})</span></h3>
+      ${rows.length ? `<ul class="spend-list boxed">${rows.map(({ s, d, di }) => {
+        const inA = s.currency !== a.currency ? inCurrency(trip, s.amount, s.currency, a.currency) : null;
+        const date = dayDate(trip, di);
+        return `<li><button type="button" class="spend-item" data-open-spend="${s.id}" data-spend-day="${di}">
+          <div class="what"><b>${esc(s.item)}</b><small>Day ${di + 1}${date ? ` · ${esc(fmtDate(date))}` : ''}${s.paidBy ? ` · paid by ${esc(s.paidBy)}` : ''}</small></div>
+          <div class="amt"><b>${esc(fmtMoney(s.amount, s.currency))}</b><small>${inA != null ? `≈ ${esc(fmtMoney(inA, a.currency))}` : esc(rm(s.amount, s.currency))}</small></div>
+        </button></li>`;
+      }).join('')}</ul>`
+        : '<p class="muted-note">Nothing taken from this allocation yet. When adding spending on a day, open <b>Take from a budget allocation</b> and choose this one.</p>'}
+      ${u.missing.size ? '<p class="warn" style="margin:0;font-size:.85rem">* Some amounts have no exchange rate yet and are not counted.</p>' : ''}
+      <div class="sheet-actions">
+        <button type="button" class="btn ghost" data-edit-alloc>✎ Edit allocation</button>
+        <span class="spacer"></span>
+        <button class="btn primary">Close</button>
+      </div>
+    </form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) { dlg.close(); return; }
+      const open = e.target.closest('[data-open-spend]');
+      if (open) {
+        const day = trip.days[Number(open.dataset.spendDay)];
+        const s = day && day.spend.find((x) => x.id === open.dataset.openSpend);
+        dlg.close();
+        if (s) openSpendDialog(trip, day, s);
+        return;
+      }
+      if (e.target.closest('[data-edit-alloc]')) { dlg.close(); openMoneyDialog('alloc', trip, trip.allocs, a); }
+    });
+    dlg.showModal();
+  }
+
   function openSummary(trip) {
     const spend = tripSpend(trip);
     const fees = sumBase(trip, tripFees(trip));

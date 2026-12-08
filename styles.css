@@ -466,3 +466,19 @@ tr.skipped td:not(.st-col) { color: var(--muted); text-decoration: line-through;
 th.st-col, td.st-col { width: 1%; white-space: nowrap; }
 td.st-col .status-btns button { width: 30px; height: 30px; font-size: .85rem; }
 .day-progress { display: block; font-size: .78rem; font-weight: 600; color: var(--muted); margin-top: 2px; }
+
+/* Allocation rows: tap = details, ⋯ = edit */
+.spend-list li.has-more { display: flex; align-items: stretch; }
+.spend-list li.has-more .spend-item { flex: 1; min-width: 0; padding-right: 4px; }
+.row-more { flex: none; width: 44px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--muted); font-size: 1.3rem; font-weight: 700; }
+.row-more:active { background: var(--surface-2); }
+/* Allocation detail sheet */
+.alloc-sum { display: grid; gap: 8px; background: var(--surface-2); border-radius: 16px; padding: 12px 14px; }
+.alloc-sum .line { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.alloc-sum .grand { border-top: 1px solid var(--line); padding-top: 8px; font-weight: 600; }
+.list-title { margin: 4px 0 0; font-size: 1rem; }
+.list-title span { color: var(--muted); font-weight: 500; }
+.spend-list.boxed { border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
+.spend-list.boxed li:first-child .spend-item { border-top: 0; }
+.spend-item .what small b { display: inline; }
+.alloc-bal b, .for-who { white-space: nowrap; }
