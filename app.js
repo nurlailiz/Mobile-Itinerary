@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.0';
+  const APP_VERSION = '2.1';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -131,7 +131,11 @@
       spend: (Array.isArray(d?.spend) ? d.spend : []).map((s) => ({
         id: id(s?.id), item: String(s?.item || 'Item'), amount: num(s?.amount),
         currency: normCur(s?.currency) || currency, paidBy: String(s?.paidBy || ''),
-        allocId: allocIds[s?.allocId] || '', // optional: budget allocation this is taken from
+        // optional: budget allocation(s) this is taken from. amount null = the whole price (or the rest).
+        // v1.7–2.0 stored a single allocId.
+        parts: (Array.isArray(s?.parts) ? s.parts : s?.allocId ? [{ allocId: s.allocId, amount: null }] : [])
+          .map((p) => ({ allocId: allocIds[p?.allocId] || '', amount: p?.amount == null || p.amount === '' ? null : num(p.amount) }))
+          .filter((p) => p.allocId).slice(0, 2),
       })),
     }));
     if (!days.length) days.push({ id: uid(), title: '', items: [], spend: [] });
@@ -567,10 +571,20 @@
     </button>${extra}</li>`;
   }
 
+  // How much of a spending goes to each allocation, in the spending's own currency
+  function effectiveParts(s) {
+    let rest = num(s.amount);
+    return (s.parts || []).map((p) => {
+      const amt = p.amount == null ? Math.max(0, rest) : Math.min(num(p.amount), Math.max(0, rest));
+      rest -= amt;
+      return { allocId: p.allocId, amount: amt };
+    });
+  }
+  const partFor = (s, allocId) => effectiveParts(s).find((p) => p.allocId === allocId);
   // How much of an allocation is used by spending linked to it, in the allocation's own currency
   function allocUsage(trip, a, except) {
-    const linked = tripSpend(trip).filter((s) => s.allocId === a.id && s !== except);
-    const used = sumIn(trip, linked, a.currency);
+    const linked = tripSpend(trip).filter((s) => s !== except && partFor(s, a.id));
+    const used = sumIn(trip, linked.map((s) => ({ amount: partFor(s, a.id).amount, currency: s.currency })), a.currency);
     return { linked, used: used.total, left: a.amount - used.total, missing: used.missing };
   }
   // Convert any amount into the allocation's currency (null if a rate is missing)
@@ -901,8 +915,9 @@
             const v = toBase(trip, s.amount, s.currency);
             return `<li><button class="spend-item" data-spend="${s.id}">
               <div class="what"><b>${esc(s.item)}</b><small>${s.paidBy ? `Paid by ${esc(s.paidBy)}` : 'Who paid? —'}${(() => {
-                const a = trip.allocs.find((x) => x.id === s.allocId);
-                return a ? `<span class="from-alloc">from ${esc(allocName(a))}</span>` : '';
+                const ps = effectiveParts(s).map((p) => ({ ...p, a: trip.allocs.find((x) => x.id === p.allocId) })).filter((p) => p.a);
+                if (!ps.length) return '';
+                return `<span class="from-alloc">from ${ps.map((p) => `${esc(allocName(p.a))}${ps.length > 1 ? ` ${esc(fmtMoney(p.amount, s.currency))}` : ''}`).join(' + ')}</span>`;
               })()}</small></div>
               <div class="amt"><b>${esc(fmtMoney(s.amount, s.currency))}</b>
                 ${s.currency !== trip.base ? `<small>${v == null ? '<span class="warn">set rate</span>' : '≈ ' + esc(fmtMoney(v, trip.base, true))}</small>` : ''}</div>
@@ -1277,12 +1292,19 @@
     // Optional "take from a budget allocation" (daily spending only), folded away unless used
     const more = $('#allocMore');
     more.hidden = kind !== 'spend' || !trip.allocs.length;
-    more.open = !!(sp && sp.allocId);
-    f.allocId.innerHTML = '<option value="">— None —</option>' + trip.allocs.map((a) => {
+    const parts = sp && sp.parts ? sp.parts.filter((p) => trip.allocs.some((a) => a.id === p.allocId)) : [];
+    more.open = parts.length > 0;
+    const allocOptions = (except) => trip.allocs.filter((a) => a.id !== except).map((a) => {
       const u = allocUsage(trip, a, sp);
       return `<option value="${a.id}">${esc(allocName(a))} — ${esc(fmtMoney(u.left, a.currency))} left</option>`;
     }).join('');
-    f.allocId.value = (sp && trip.allocs.some((a) => a.id === sp.allocId)) ? sp.allocId : '';
+    spendCtx.allocOptions = allocOptions;
+    f.allocId.innerHTML = '<option value="">— None —</option>' + allocOptions();
+    f.allocId.value = parts[0] ? parts[0].allocId : '';
+    spendCtx.split = parts.length > 1;
+    f.allocId2.innerHTML = allocOptions(f.allocId.value);
+    if (parts[1]) f.allocId2.value = parts[1].allocId;
+    f.splitAmt.value = parts.length > 1 && parts[0].amount != null ? parts[0].amount : '';
     const code = sp ? sp.currency : (kind === 'spend' ? trip.lastSpendCurrency || trip.currency : trip.currency);
     f.currency.innerHTML = curOptions(trip, code);
     f.currency.value = code;
@@ -1304,21 +1326,53 @@
   }
   const openSpendDialog = (trip, day, sp) => openMoneyDialog('spend', trip, day.spend, sp);
 
-  // "₩ 250,000 left → ₩ 238,000 after this"
+  // "🍜 Meals: ₩ 250,000 left → ₩ 238,000 after this" for each chosen allocation
   function updateAllocHint() {
     const { trip, sp } = spendCtx;
     const f = spendForm.elements;
-    const a = trip.allocs.find((x) => x.id === f.allocId.value);
     const el = $('#allocHint');
-    if (!a) { el.innerHTML = ''; return; }
-    const u = allocUsage(trip, a, sp);
-    const thisOne = inCurrency(trip, f.amount.value, f.currency.value, a.currency);
-    if (thisOne == null) { el.innerHTML = `${esc(fmtMoney(u.left, a.currency))} left <span class="warn">(set the exchange rate to see the balance after this)</span>`; return; }
-    const after = u.left - thisOne;
-    el.innerHTML = `${esc(fmtMoney(u.left, a.currency))} left → <b class="${after < 0 ? 'warn' : ''}">${after < 0
-      ? `over by ${esc(fmtMoney(-after, a.currency))}` : `${esc(fmtMoney(after, a.currency))} after this`}</b>`;
+    const a1 = trip.allocs.find((x) => x.id === f.allocId.value);
+    // split controls only make sense once an allocation is chosen and there is another one to pick
+    const canSplit = !!a1 && trip.allocs.length > 1;
+    $('#splitToggle').hidden = !canSplit;
+    $('#splitToggle').textContent = spendCtx.split ? '✕ Don’t split' : '＋ Split between 2 allocations';
+    $('#splitBox').hidden = !(canSplit && spendCtx.split);
+    if (!a1) { el.innerHTML = ''; return; }
+    const total = num(f.amount.value);
+    const code = f.currency.value;
+    let parts = [{ a: a1, amount: total }];
+    if (canSplit && spendCtx.split) {
+      const a2 = trip.allocs.find((x) => x.id === f.allocId2.value);
+      const part1 = Math.min(num(f.splitAmt.value), total);
+      $('#splitRest').textContent = `${fmtMoney(Math.max(0, total - part1), code)}`;
+      parts = [{ a: a1, amount: part1 }, ...(a2 ? [{ a: a2, amount: Math.max(0, total - part1) }] : [])];
+    }
+    el.innerHTML = parts.map(({ a, amount }) => {
+      const u = allocUsage(trip, a, sp);
+      const thisOne = inCurrency(trip, amount, code, a.currency);
+      const who = parts.length > 1 ? `${esc(allocName(a))}: ` : '';
+      if (thisOne == null) return `<span>${who}${esc(fmtMoney(u.left, a.currency))} left <span class="warn">(set the exchange rate to see the balance after this)</span></span>`;
+      const after = u.left - thisOne;
+      return `<span>${who}${esc(fmtMoney(u.left, a.currency))} left → <b class="${after < 0 ? 'warn' : ''}">${after < 0
+        ? `over by ${esc(fmtMoney(-after, a.currency))}` : `${esc(fmtMoney(after, a.currency))} after this`}</b></span>`;
+    }).join('');
   }
-  spendForm.elements.allocId.addEventListener('change', updateAllocHint);
+  spendForm.elements.allocId.addEventListener('change', () => {
+    const f = spendForm.elements;
+    const keep = f.allocId2.value;
+    f.allocId2.innerHTML = spendCtx.allocOptions(f.allocId.value);
+    if (keep && keep !== f.allocId.value) f.allocId2.value = keep;
+    updateAllocHint();
+  });
+  $('#splitToggle').addEventListener('click', () => {
+    spendCtx.split = !spendCtx.split;
+    const f = spendForm.elements;
+    if (spendCtx.split && !f.splitAmt.value && num(f.amount.value)) f.splitAmt.value = Math.round(num(f.amount.value) / 2 * 100) / 100;
+    updateAllocHint();
+    if (spendCtx.split) setTimeout(() => f.splitAmt.focus(), 50);
+  });
+  spendForm.elements.allocId2.addEventListener('change', updateAllocHint);
+  spendForm.elements.splitAmt.addEventListener('input', updateAllocHint);
   spendForm.elements.amount.addEventListener('input', updateAllocHint);
   spendForm.elements.currency.addEventListener('change', updateAllocHint);
   spendForm.elements.rate.addEventListener('input', updateAllocHint);
@@ -1334,7 +1388,13 @@
     if (currency !== trip.base && rate > 0) trip.rates[currency] = rate;
     const data = { item: itemName, amount: num(f.amount.value), currency, paidBy: kind === 'alloc' ? '' : f.paidBy.value.trim() };
     if (kind === 'alloc') data.forWho = f.paidBy.value.trim();
-    if (kind === 'spend') data.allocId = f.allocId.value;
+    if (kind === 'spend') {
+      const first = f.allocId.value; const second = f.allocId2.value; const part1 = num(f.splitAmt.value);
+      data.parts = !first ? []
+        : spendCtx.split && second && second !== first && part1 > 0 && part1 < data.amount
+          ? [{ allocId: first, amount: part1 }, { allocId: second, amount: null }] // second gets the rest
+          : [{ allocId: first, amount: null }];
+    }
     if (kind !== 'spend') data.category = selectedCat;
     if (sp) Object.assign(sp, data);
     else list.push({ id: uid(), ...data });
@@ -1347,7 +1407,12 @@
     const { trip, list, sp } = spendCtx;
     if (!confirm(`Delete "${sp.item}"?`)) return;
     list.splice(list.indexOf(sp), 1);
-    if (spendCtx.kind === 'alloc') tripSpend(trip).forEach((s) => { if (s.allocId === sp.id) s.allocId = ''; });
+    // Deleting an allocation: other spending keeps its link to any other allocation, with the same amount
+    if (spendCtx.kind === 'alloc') tripSpend(trip).forEach((s) => {
+      if (!(s.parts || []).some((p) => p.allocId === sp.id)) return;
+      const keep = effectiveParts(s).filter((p) => p.allocId !== sp.id);
+      s.parts = keep.map((p) => ({ allocId: p.allocId, amount: p.amount >= num(s.amount) ? null : p.amount }));
+    });
     save(); spendDialog.close(); renderTrip(trip);
     toast('Deleted');
   });
@@ -1489,7 +1554,7 @@
     const rm = (amt, code) => { const v = toBase(trip, amt, code); return code !== trip.base && v != null ? `≈ ${fmtMoney(v, trip.base, true)}` : ''; };
     // linked spending in day order, remembering which day each belongs to
     const rows = [];
-    trip.days.forEach((d, di) => d.spend.forEach((s) => { if (s.allocId === a.id) rows.push({ s, d, di }); }));
+    trip.days.forEach((d, di) => d.spend.forEach((s) => { const p = partFor(s, a.id); if (p) rows.push({ s, d, di, part: p.amount, split: effectiveParts(s).length > 1 }); }));
     const dlg = document.createElement('dialog');
     dlg.className = 'sheet';
     dlg.innerHTML = `<form method="dialog">
@@ -1502,12 +1567,12 @@
         <div class="line grand"><span>${u.left < 0 ? 'Over by' : 'Left'}</span>${dualHTML(fmtMoney(Math.abs(u.left), a.currency), rm(Math.abs(u.left), a.currency).replace('≈ ', ''), u.left < 0 ? 'warn' : '')}</div>
       </div>
       <h3 class="list-title">Spending from this allocation <span>(${rows.length})</span></h3>
-      ${rows.length ? `<ul class="spend-list boxed">${rows.map(({ s, d, di }) => {
-        const inA = s.currency !== a.currency ? inCurrency(trip, s.amount, s.currency, a.currency) : null;
+      ${rows.length ? `<ul class="spend-list boxed">${rows.map(({ s, di, part, split }) => {
+        const inA = s.currency !== a.currency ? inCurrency(trip, part, s.currency, a.currency) : null;
         const date = dayDate(trip, di);
         return `<li><button type="button" class="spend-item" data-open-spend="${s.id}" data-spend-day="${di}">
           <div class="what"><b>${esc(s.item)}</b><small>Day ${di + 1}${date ? ` · ${esc(fmtDate(date))}` : ''}${s.paidBy ? ` · paid by ${esc(s.paidBy)}` : ''}</small></div>
-          <div class="amt"><b>${esc(fmtMoney(s.amount, s.currency))}</b><small>${inA != null ? `≈ ${esc(fmtMoney(inA, a.currency))}` : esc(rm(s.amount, s.currency))}</small></div>
+          <div class="amt"><b>${esc(fmtMoney(part, s.currency))}</b><small>${split ? `of ${esc(fmtMoney(s.amount, s.currency))} (split)` : ''}${split && (inA != null || rm(part, s.currency)) ? '<br>' : ''}${inA != null ? `≈ ${esc(fmtMoney(inA, a.currency))}` : esc(rm(part, s.currency))}</small></div>
         </button></li>`;
       }).join('')}</ul>`
         : '<p class="muted-note">Nothing taken from this allocation yet. When adding spending on a day, open <b>Take from a budget allocation</b> and choose this one.</p>'}

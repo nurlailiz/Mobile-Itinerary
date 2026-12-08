@@ -482,3 +482,10 @@ td.st-col .status-btns button { width: 30px; height: 30px; font-size: .85rem; }
 .spend-list.boxed li:first-child .spend-item { border-top: 0; }
 .spend-item .what small b { display: inline; }
 .alloc-bal b, .for-who { white-space: nowrap; }
+
+/* Splitting one spending between 2 allocations */
+.split-box { display: grid; gap: 10px; padding: 10px; border-radius: 12px; background: var(--surface-2); }
+.split-box[hidden], .split-toggle[hidden] { display: none; }
+.split-toggle { justify-self: start; font-size: .9rem; }
+.alloc-hint span { display: block; }
+.alloc-hint span .warn { display: inline; }
