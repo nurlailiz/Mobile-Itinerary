@@ -157,21 +157,8 @@
       </div>
       <details class="more" id="allocMore">
         <summary>Take from a budget allocation <span>(optional)</span></summary>
-        <label class="field">
-          <span>Budget allocation</span>
-          <select name="allocId"></select>
-        </label>
-        <div id="splitBox" class="split-box" hidden>
-          <label class="field">
-            <span>Amount from the allocation above</span>
-            <input type="number" name="splitAmt" inputmode="decimal" step="any" min="0" placeholder="e.g. 30000" />
-          </label>
-          <label class="field">
-            <span>The rest (<b id="splitRest"></b>) from</span>
-            <select name="allocId2"></select>
-          </label>
-        </div>
-        <button type="button" class="link-btn split-toggle" id="splitToggle" hidden>＋ Split between 2 allocations</button>
+        <div id="allocRows" class="alloc-rows"></div>
+        <button type="button" class="link-btn split-toggle" id="addAllocRow" hidden>＋ Split between allocations</button>
         <p class="muted-note alloc-hint" id="allocHint"></p>
       </details>
       <div class="sheet-actions">

@@ -489,3 +489,12 @@ td.st-col .status-btns button { width: 30px; height: 30px; font-size: .85rem; }
 .split-toggle { justify-self: start; font-size: .9rem; }
 .alloc-hint span { display: block; }
 .alloc-hint span .warn { display: inline; }
+
+/* Split between any number of allocations */
+.alloc-rows { display: grid; gap: 8px; }
+.alloc-row { display: grid; gap: 6px; padding: 10px; border-radius: 12px; background: var(--surface-2); }
+.alloc-row-head { display: flex; justify-content: space-between; align-items: center; font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.alloc-row-head .rm { border: 0; background: none; color: var(--muted); font-size: 1.05rem; width: 32px; height: 26px; }
+.alloc-row select, .alloc-row input { padding: 10px 12px; }
+.alloc-rest { font-size: .9rem; color: var(--muted); padding: 2px 2px; }
+.alloc-rest b { color: var(--text); }

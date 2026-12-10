@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.1';
+  const APP_VERSION = '2.2';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -135,7 +135,7 @@
         // v1.7–2.0 stored a single allocId.
         parts: (Array.isArray(s?.parts) ? s.parts : s?.allocId ? [{ allocId: s.allocId, amount: null }] : [])
           .map((p) => ({ allocId: allocIds[p?.allocId] || '', amount: p?.amount == null || p.amount === '' ? null : num(p.amount) }))
-          .filter((p) => p.allocId).slice(0, 2),
+          .filter((p) => p.allocId),
       })),
     }));
     if (!days.length) days.push({ id: uid(), title: '', items: [], spend: [] });
@@ -1294,17 +1294,10 @@
     more.hidden = kind !== 'spend' || !trip.allocs.length;
     const parts = sp && sp.parts ? sp.parts.filter((p) => trip.allocs.some((a) => a.id === p.allocId)) : [];
     more.open = parts.length > 0;
-    const allocOptions = (except) => trip.allocs.filter((a) => a.id !== except).map((a) => {
-      const u = allocUsage(trip, a, sp);
-      return `<option value="${a.id}">${esc(allocName(a))} — ${esc(fmtMoney(u.left, a.currency))} left</option>`;
-    }).join('');
-    spendCtx.allocOptions = allocOptions;
-    f.allocId.innerHTML = '<option value="">— None —</option>' + allocOptions();
-    f.allocId.value = parts[0] ? parts[0].allocId : '';
-    spendCtx.split = parts.length > 1;
-    f.allocId2.innerHTML = allocOptions(f.allocId.value);
-    if (parts[1]) f.allocId2.value = parts[1].allocId;
-    f.splitAmt.value = parts.length > 1 && parts[0].amount != null ? parts[0].amount : '';
+    // One row per allocation; every row but the last has an amount, the last one takes the rest
+    spendCtx.rows = parts.length
+      ? parts.map((p, i) => ({ allocId: p.allocId, amount: i < parts.length - 1 && p.amount != null ? String(p.amount) : '' }))
+      : [{ allocId: '', amount: '' }];
     const code = sp ? sp.currency : (kind === 'spend' ? trip.lastSpendCurrency || trip.currency : trip.currency);
     f.currency.innerHTML = curOptions(trip, code);
     f.currency.value = code;
@@ -1319,61 +1312,109 @@
     renderCatChips();
     renderPayerChips();
     fillSpendRate();
-    updateAllocHint();
+    if (kind === 'spend') renderAllocRows(); else { spendCtx.rows = null; $('#allocHint').innerHTML = ''; }
     spendDialog.showModal();
     spendDialog.scrollTop = 0;
     if (!sp) setTimeout(() => f.what.focus(), 50);
   }
   const openSpendDialog = (trip, day, sp) => openMoneyDialog('spend', trip, day.spend, sp);
 
+  // ---- Taking a spending from one or more budget allocations ----
+  // rows: [{ allocId, amount }]; the last row gets whatever is left of the price
+  function rowShares() {
+    const f = spendForm.elements;
+    const total = num(f.amount.value);
+    const rows = spendCtx.rows;
+    let used = 0;
+    return rows.map((r, i) => {
+      const last = i === rows.length - 1;
+      const amt = rows.length === 1 ? total : last ? Math.max(0, total - used) : num(r.amount);
+      used += last ? 0 : amt;
+      return { ...r, share: amt, last };
+    });
+  }
+  function renderAllocRows() {
+    const { trip, sp, rows } = spendCtx;
+    const code = spendForm.elements.currency.value;
+    const shares = rowShares();
+    const many = rows.length > 1;
+    const options = (i) => trip.allocs
+      .filter((a) => a.id === rows[i].allocId || !rows.some((r, k) => k !== i && r.allocId === a.id))
+      .map((a) => {
+        const u = allocUsage(trip, a, sp);
+        return `<option value="${a.id}" ${a.id === rows[i].allocId ? 'selected' : ''}>${esc(allocName(a))} — ${esc(fmtMoney(u.left, a.currency))} left</option>`;
+      }).join('');
+    $('#allocRows').innerHTML = rows.map((r, i) => `
+      <div class="alloc-row" data-row="${i}">
+        <div class="alloc-row-head">
+          <span>${many ? `Allocation ${i + 1}` : 'Budget allocation'}</span>
+          ${many ? `<button type="button" class="rm" data-rmrow="${i}" aria-label="Remove allocation ${i + 1}">✕</button>` : ''}
+        </div>
+        <select data-k="allocId" aria-label="Budget allocation ${i + 1}">
+          ${!many ? '<option value="">— None —</option>' : r.allocId ? '' : '<option value="" selected>Choose…</option>'}${options(i)}
+        </select>
+        ${many ? (shares[i].last
+          ? `<div class="alloc-rest">Gets the rest: <b>${esc(fmtMoney(shares[i].share, code))}</b></div>`
+          : `<input type="number" data-k="amount" value="${esc(r.amount)}" inputmode="decimal" step="any" min="0" placeholder="Amount from this one" aria-label="Amount from allocation ${i + 1}" />`) : ''}
+      </div>`).join('');
+    // can add another while there is an allocation not used yet (and the first one is chosen)
+    const canAdd = rows[0].allocId && rows.length < trip.allocs.length;
+    $('#addAllocRow').hidden = !canAdd;
+    $('#addAllocRow').textContent = many ? '＋ Add another allocation' : '＋ Split between allocations';
+    updateAllocHint();
+  }
   // "🍜 Meals: ₩ 250,000 left → ₩ 238,000 after this" for each chosen allocation
   function updateAllocHint() {
     const { trip, sp } = spendCtx;
-    const f = spendForm.elements;
     const el = $('#allocHint');
-    const a1 = trip.allocs.find((x) => x.id === f.allocId.value);
-    // split controls only make sense once an allocation is chosen and there is another one to pick
-    const canSplit = !!a1 && trip.allocs.length > 1;
-    $('#splitToggle').hidden = !canSplit;
-    $('#splitToggle').textContent = spendCtx.split ? '✕ Don’t split' : '＋ Split between 2 allocations';
-    $('#splitBox').hidden = !(canSplit && spendCtx.split);
-    if (!a1) { el.innerHTML = ''; return; }
-    const total = num(f.amount.value);
-    const code = f.currency.value;
-    let parts = [{ a: a1, amount: total }];
-    if (canSplit && spendCtx.split) {
-      const a2 = trip.allocs.find((x) => x.id === f.allocId2.value);
-      const part1 = Math.min(num(f.splitAmt.value), total);
-      $('#splitRest').textContent = `${fmtMoney(Math.max(0, total - part1), code)}`;
-      parts = [{ a: a1, amount: part1 }, ...(a2 ? [{ a: a2, amount: Math.max(0, total - part1) }] : [])];
-    }
-    el.innerHTML = parts.map(({ a, amount }) => {
+    if (!spendCtx.rows) { el.innerHTML = ''; return; }
+    const code = spendForm.elements.currency.value;
+    const total = num(spendForm.elements.amount.value);
+    const shares = rowShares();
+    // keep the "gets the rest" amount up to date while typing
+    const restEl = $('#allocRows .alloc-rest b');
+    if (restEl) restEl.textContent = fmtMoney(shares[shares.length - 1].share, code);
+    const chosen = shares.map((r) => ({ ...r, a: trip.allocs.find((x) => x.id === r.allocId) })).filter((r) => r.a);
+    if (!chosen.length) { el.innerHTML = ''; return; }
+    const fixed = shares.slice(0, -1).reduce((t, r) => t + r.share, 0);
+    const warn = shares.length > 1 && fixed > total
+      ? `<span class="warn">The amounts add up to ${esc(fmtMoney(fixed, code))}, more than the price (${esc(fmtMoney(total, code))}).</span>` : '';
+    el.innerHTML = warn + chosen.map(({ a, share }) => {
       const u = allocUsage(trip, a, sp);
-      const thisOne = inCurrency(trip, amount, code, a.currency);
-      const who = parts.length > 1 ? `${esc(allocName(a))}: ` : '';
+      const thisOne = inCurrency(trip, share, code, a.currency);
+      const who = chosen.length > 1 ? `${esc(allocName(a))}: ` : '';
       if (thisOne == null) return `<span>${who}${esc(fmtMoney(u.left, a.currency))} left <span class="warn">(set the exchange rate to see the balance after this)</span></span>`;
       const after = u.left - thisOne;
       return `<span>${who}${esc(fmtMoney(u.left, a.currency))} left → <b class="${after < 0 ? 'warn' : ''}">${after < 0
         ? `over by ${esc(fmtMoney(-after, a.currency))}` : `${esc(fmtMoney(after, a.currency))} after this`}</b></span>`;
     }).join('');
   }
-  spendForm.elements.allocId.addEventListener('change', () => {
-    const f = spendForm.elements;
-    const keep = f.allocId2.value;
-    f.allocId2.innerHTML = spendCtx.allocOptions(f.allocId.value);
-    if (keep && keep !== f.allocId.value) f.allocId2.value = keep;
-    updateAllocHint();
+  $('#allocRows').addEventListener('change', (e) => {
+    const row = e.target.closest('[data-row]');
+    if (row && e.target.dataset.k === 'allocId') { spendCtx.rows[row.dataset.row].allocId = e.target.value; renderAllocRows(); }
   });
-  $('#splitToggle').addEventListener('click', () => {
-    spendCtx.split = !spendCtx.split;
-    const f = spendForm.elements;
-    if (spendCtx.split && !f.splitAmt.value && num(f.amount.value)) f.splitAmt.value = Math.round(num(f.amount.value) / 2 * 100) / 100;
-    updateAllocHint();
-    if (spendCtx.split) setTimeout(() => f.splitAmt.focus(), 50);
+  $('#allocRows').addEventListener('input', (e) => {
+    const row = e.target.closest('[data-row]');
+    if (row && e.target.dataset.k === 'amount') { spendCtx.rows[row.dataset.row].amount = e.target.value; updateAllocHint(); }
   });
-  spendForm.elements.allocId2.addEventListener('change', updateAllocHint);
-  spendForm.elements.splitAmt.addEventListener('input', updateAllocHint);
-  spendForm.elements.amount.addEventListener('input', updateAllocHint);
+  $('#allocRows').addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-rmrow]');
+    if (!rm) return;
+    spendCtx.rows.splice(Number(rm.dataset.rmrow), 1);
+    if (spendCtx.rows.length === 1) spendCtx.rows[0].amount = '';
+    renderAllocRows();
+  });
+  $('#addAllocRow').addEventListener('click', () => {
+    const { trip, rows } = spendCtx;
+    const shares = rowShares();
+    // the current last row stops being "the rest": give it half of what it had, the new row gets the other half
+    const prev = rows[rows.length - 1];
+    if (!prev.amount) prev.amount = String(Math.round((shares[shares.length - 1].share / 2) * 100) / 100);
+    const free = trip.allocs.find((a) => !rows.some((r) => r.allocId === a.id));
+    rows.push({ allocId: free ? free.id : '', amount: '' });
+    renderAllocRows();
+  });
+  spendForm.elements.amount.addEventListener('input', () => { if (spendCtx.rows) updateAllocHint(); });
   spendForm.elements.currency.addEventListener('change', updateAllocHint);
   spendForm.elements.rate.addEventListener('input', updateAllocHint);
 
@@ -1389,11 +1430,13 @@
     const data = { item: itemName, amount: num(f.amount.value), currency, paidBy: kind === 'alloc' ? '' : f.paidBy.value.trim() };
     if (kind === 'alloc') data.forWho = f.paidBy.value.trim();
     if (kind === 'spend') {
-      const first = f.allocId.value; const second = f.allocId2.value; const part1 = num(f.splitAmt.value);
-      data.parts = !first ? []
-        : spendCtx.split && second && second !== first && part1 > 0 && part1 < data.amount
-          ? [{ allocId: first, amount: part1 }, { allocId: second, amount: null }] // second gets the rest
-          : [{ allocId: first, amount: null }];
+      const rows = spendCtx.rows.filter((r) => r.allocId);
+      const lastChosen = rows.length && rows[rows.length - 1] === spendCtx.rows[spendCtx.rows.length - 1];
+      data.parts = rows.length === 1 && spendCtx.rows.length === 1
+        ? [{ allocId: rows[0].allocId, amount: null }]
+        // every row keeps its amount; the last row (if an allocation was chosen) takes the rest
+        : rows.map((r, i) => ({ allocId: r.allocId, amount: i === rows.length - 1 && lastChosen ? null : num(r.amount) }))
+          .filter((p) => p.amount == null || p.amount > 0);
     }
     if (kind !== 'spend') data.category = selectedCat;
     if (sp) Object.assign(sp, data);
