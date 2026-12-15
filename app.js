@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.3';
+  const APP_VERSION = '2.4';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -398,6 +398,44 @@
   }
   window.addEventListener('hashchange', route);
 
+  // ---------- Swipe left / right between Overview and the days ----------
+  // Swipes that start on things that scroll sideways themselves (cards, day tabs, the sheet table,
+  // chip rows) or on form fields are left alone. Near the left edge is left to the phone's own back gesture.
+  const SWIPE_IGNORE = '.deck, .day-tabs, .table-wrap, .chips, .suggest, .seg, .menu, input, select, textarea, dialog';
+  function goToDay(trip, idx, dir) {
+    ui.dayIndex[trip.id] = idx;
+    renderTrip(trip);
+    window.scrollTo(0, 0);
+    app.dataset.slide = dir;
+    clearTimeout(goToDay.t);
+    goToDay.t = setTimeout(() => { delete app.dataset.slide; }, 320);
+  }
+  (() => {
+    let start = null;
+    app.addEventListener('touchstart', (e) => {
+      start = null;
+      if (e.touches.length !== 1 || !location.hash.startsWith('#/trip/')) return;
+      const tch = e.touches[0];
+      if (tch.clientX < 24 || e.target.closest(SWIPE_IGNORE)) return;
+      start = { x: tch.clientX, y: tch.clientY, t: Date.now() };
+    }, { passive: true });
+    app.addEventListener('touchend', (e) => {
+      if (!start || document.querySelector('dialog[open]')) { start = null; return; }
+      const tch = e.changedTouches[0];
+      const dx = tch.clientX - start.x; const dy = tch.clientY - start.y; const quick = Date.now() - start.t < 800;
+      start = null;
+      // clearly sideways, long enough, and not a slow drag
+      if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      const m = location.hash.match(/^#\/trip\/([\w-]+)/);
+      const trip = m && db.trips.find((t) => t.id === m[1]);
+      if (!trip) return;
+      const cur = Math.min(ui.dayIndex[trip.id] ?? -1, trip.days.length - 1);
+      const next = Math.max(-1, Math.min(trip.days.length - 1, cur + (dx < 0 ? 1 : -1)));
+      if (next !== cur) goToDay(trip, next, dx < 0 ? 'left' : 'right');
+    }, { passive: true });
+    app.addEventListener('touchcancel', () => { start = null; }, { passive: true });
+  })();
+
   // ---------- Home ----------
   function renderHome() {
     document.title = 'Swipe Itinerary';
@@ -456,6 +494,12 @@
   // ---------- Trip ----------
   function renderTrip(trip) {
     document.title = `${trip.name} · Itinerary`;
+    try {
+      if (!localStorage.getItem(STORE_KEY + '.swipeTip') && 'ontouchstart' in window) {
+        localStorage.setItem(STORE_KEY + '.swipeTip', '1');
+        setTimeout(() => toast('Tip: swipe left or right to go through the days'), 600);
+      }
+    } catch (e) { /* ignore */ }
     // -1 = the Overview dashboard (shown before Day 1, and opened first)
     const di = Math.min(ui.dayIndex[trip.id] ?? -1, trip.days.length - 1);
     ui.dayIndex[trip.id] = di;

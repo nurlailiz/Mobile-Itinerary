@@ -508,3 +508,10 @@ td.st-col .status-btns button { width: 30px; height: 30px; font-size: .85rem; }
 input.calculated { background: var(--surface-2); color: var(--muted); }
 .calc-line { display: block; color: var(--muted); }
 .calc-result b { white-space: nowrap; }
+
+/* Slide in when swiping between days */
+@keyframes slide-from-right { from { transform: translateX(36px); opacity: 0; } }
+@keyframes slide-from-left { from { transform: translateX(-36px); opacity: 0; } }
+#app[data-slide="left"] > :not(.topbar):not(.day-tabs):not(.fab):not(.menu) { animation: slide-from-right .22s ease-out; }
+#app[data-slide="right"] > :not(.topbar):not(.day-tabs):not(.fab):not(.menu) { animation: slide-from-left .22s ease-out; }
+@media (prefers-reduced-motion: reduce) { #app[data-slide] > * { animation: none !important; } }
