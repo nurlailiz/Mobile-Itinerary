@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.8';
+  const APP_VERSION = '2.9';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -493,8 +493,8 @@
                 <span>🗓 ${plural(t.days.length, 'day', 'days')}</span>
               </div>
               <div class="meta money-row">
-                <span>💰 Total <b>${esc(fmtBase(t, tripTotals(t).total))}</b></span>
-                ${spend.length ? `<span>💸 Spent <b>${esc(fmtBase(t, sumBase(t, spend)))}</b></span>` : ''}
+                <span title="Total">💰 <i class="lbl">Total </i><b>${esc(fmtBase(t, tripTotals(t).total))}</b></span>
+                ${spend.length ? `<span title="Spent">💸 <i class="lbl">Spent </i><b>${esc(fmtBase(t, sumBase(t, spend)))}</b></span>` : ''}
               </div>
               ${t.members.length > 1 ? (() => {
                 const others = otherMembers(t);
@@ -534,6 +534,7 @@
     $('#newTripEmpty')?.addEventListener('click', openNewTripChooser);
     $('#sampleTrip')?.addEventListener('click', createSample);
     wireSyncBar();
+    fitMoneyRows();
     $('#homeMenu').addEventListener('click', (e) => showMenu(e, [
       { label: '🧪 Add sample trip', fn: createSample },
       { label: '⬇️ Back up all trips (JSON)', fn: exportJSON },
@@ -541,6 +542,16 @@
       { label: '🔄 Update app to latest version', fn: updateApp },
     ]));
   }
+
+  // Keep Total and Spent on one line: on narrow phones drop the words, keep the 💰 / 💸 icons
+  function fitMoneyRows() {
+    app.querySelectorAll('.money-row').forEach((row) => {
+      row.classList.remove('compact');
+      const tops = () => new Set([...row.children].map((c) => Math.round(c.getBoundingClientRect().top))).size;
+      if (row.children.length > 1 && tops() > 1) row.classList.add('compact');
+    });
+  }
+  window.addEventListener('resize', () => { if (app.querySelector('.money-row')) fitMoneyRows(); });
 
   // ---------- Trip ----------
   function renderTrip(trip) {

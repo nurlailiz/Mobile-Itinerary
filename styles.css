@@ -567,3 +567,5 @@ button.choice b { display: block; }
 button.choice small { color: var(--muted); }
 /* long messages wrap instead of running off the screen */
 #toast { white-space: normal; width: max-content; max-width: calc(100vw - 32px); text-align: center; border-radius: 18px; }
+.money-row .lbl { font-style: normal; }
+.money-row.compact .lbl { display: none; }
