@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '3.7';
+  const APP_VERSION = '3.8';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -443,41 +443,41 @@
   }
   window.addEventListener('hashchange', route);
 
-  // ---------- Opening a trip: the tapped card grows into the trip page (and shrinks back on ‹) ----------
-  // Uses the browser's View Transitions; phones without them get a quick fade + zoom instead.
+  // ---------- Opening a trip: the tapped card lifts up, then the trip page slides in from the right ----------
+  // ‹ slides the trip page back out and the card settles back into the list.
+  // The slide uses the browser's View Transitions; phones without them slide just the page content.
   // Turned off when the phone's "Reduce motion" setting is on.
   const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  const LIFT_MS = 190;
   let homeScroll = 0;
+  let navBusy = false;
   function navigateTrip(hash, tripId, dir) {
+    if (navBusy) return;
     if (dir === 'open') homeScroll = window.scrollY;
     if (reduceMotion.matches || document.querySelector('dialog[open]')) { location.hash = hash; return; }
     const root = document.documentElement;
+    const card = () => app.querySelector(`.trip-card[data-trip="${tripId}"]`);
     const show = () => {
       history.pushState(null, '', hash); // no hashchange event, so we render here ourselves
       route();
       window.scrollTo(0, dir === 'open' ? 0 : homeScroll);
+      if (dir === 'close') card()?.classList.add('lifted'); // comes back lifted, then settles
     };
-    if (!document.startViewTransition) {
-      show();
-      app.dataset.zoom = dir;
-      clearTimeout(navigateTrip.t);
-      navigateTrip.t = setTimeout(() => { delete app.dataset.zoom; }, 340);
-      return;
-    }
-    const card = () => app.querySelector(`.trip-card[data-trip="${tripId}"]`);
-    // The card and the whole trip page share one name, so the browser morphs one into the other
-    if (dir === 'open') { const c = card(); if (c) c.style.viewTransitionName = 'trip-open'; } else root.style.viewTransitionName = 'trip-open';
-    root.classList.add('vt-' + dir);
-    const vt = document.startViewTransition(() => {
-      show();
-      if (dir === 'open') root.style.viewTransitionName = 'trip-open';
-      else { root.style.viewTransitionName = ''; const c = card(); if (c) c.style.viewTransitionName = 'trip-open'; }
-    });
-    vt.finished.catch(() => {}).then(() => {
-      root.style.viewTransitionName = '';
-      root.classList.remove('vt-' + dir);
-      const c = card(); if (c) c.style.viewTransitionName = '';
-    });
+    const settle = () => { const c = card(); if (c) requestAnimationFrame(() => c.classList.remove('lifted')); };
+    const slide = () => {
+      if (!document.startViewTransition) {
+        show();
+        app.dataset.slide = dir === 'open' ? 'left' : 'right';
+        clearTimeout(navigateTrip.t);
+        navigateTrip.t = setTimeout(() => { delete app.dataset.slide; settle(); navBusy = false; }, 260);
+        return;
+      }
+      root.classList.add('vt-' + dir);
+      const vt = document.startViewTransition(show);
+      vt.finished.catch(() => {}).then(() => { root.classList.remove('vt-' + dir); settle(); navBusy = false; });
+    };
+    navBusy = true;
+    if (dir === 'open') { card()?.classList.add('lifted'); setTimeout(slide, LIFT_MS); } else slide();
   }
 
   // ---------- Swipe left / right between Overview and the days ----------

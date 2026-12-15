@@ -529,21 +529,27 @@ input.calculated { background: var(--surface-2); color: var(--muted); }
 #app[data-slide="right"] > :not(.topbar):not(.day-tabs):not(.fab):not(.menu) { animation: slide-from-left .22s ease-out; }
 @media (prefers-reduced-motion: reduce) { #app[data-slide] > * { animation: none !important; } }
 
-/* Opening a trip: the tapped card grows into the trip page; ‹ shrinks it back into the list */
-::view-transition-group(trip-open) { z-index: 10; animation-duration: .34s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
-::view-transition-image-pair(trip-open) { overflow: hidden; animation: .34s cubic-bezier(.2, .8, .2, 1) both; }
-.vt-open::view-transition-image-pair(trip-open) { animation-name: vt-round-open; }
-.vt-close::view-transition-image-pair(trip-open) { animation-name: vt-round-close; }
-@keyframes vt-round-open { from { border-radius: 18px; } to { border-radius: 0; } }
-@keyframes vt-round-close { from { border-radius: 0; } to { border-radius: 18px; } }
-::view-transition-old(trip-open), ::view-transition-new(trip-open) { animation-duration: .22s; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .25s; }
-/* fallback for phones without View Transitions: quick fade + zoom of the page content */
-@keyframes zoom-open { from { opacity: 0; transform: scale(.96); } }
-@keyframes zoom-close { from { opacity: 0; transform: scale(1.03); } }
-#app[data-zoom="open"] > :not(.topbar):not(.fab):not(.menu):not(.add-bar) { animation: zoom-open .26s ease-out; }
-#app[data-zoom="close"] > :not(.topbar):not(.fab):not(.menu):not(.add-bar) { animation: zoom-close .26s ease-out; }
-@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+/* Opening a trip: the tapped card lifts up, then the trip page slides in from the right */
+.trip-card { transition: transform .26s ease-out, box-shadow .26s ease-out; }
+.trip-card.lifted {
+  transform: scale(1.045); box-shadow: 0 16px 30px rgba(0, 0, 0, .32);
+  transition: transform .19s cubic-bezier(.3, 1.6, .5, 1), box-shadow .19s ease-out;
+}
+::view-transition-old(root), ::view-transition-new(root) {
+  animation-duration: .36s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); animation-fill-mode: both; mix-blend-mode: normal;
+}
+.vt-open::view-transition-old(root) { animation-name: vt-push-back; }
+.vt-open::view-transition-new(root) { animation-name: vt-slide-in; box-shadow: -8px 0 24px rgba(0, 0, 0, .18); }
+.vt-close::view-transition-old(root) { animation-name: vt-slide-out; z-index: 1; box-shadow: -8px 0 24px rgba(0, 0, 0, .18); }
+.vt-close::view-transition-new(root) { animation-name: vt-come-back; }
+@keyframes vt-slide-in { from { transform: translateX(100%); } }
+@keyframes vt-slide-out { to { transform: translateX(100%); } }
+@keyframes vt-push-back { to { transform: translateX(-30%); filter: brightness(.78); } }
+@keyframes vt-come-back { from { transform: translateX(-30%); filter: brightness(.78); } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .trip-card, .trip-card.lifted { transition: none; transform: none; }
+}
 
 /* Trip timing on My Trips */
 .trip-card.ended { background: color-mix(in srgb, var(--surface) 82%, var(--muted) 18%); box-shadow: none; }
