@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.7';
+  const APP_VERSION = '2.8';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -151,6 +151,8 @@
       travellers: Math.max(1, Math.min(99, parseInt(t.travellers, 10) || 1)),
       lastPayer: String(t.lastPayer || ''), lastSpendCurrency: normCur(t.lastSpendCurrency) || '',
       // Online sharing: emails that can open this trip (empty = only on this phone so far)
+      // a template is a reusable plan; it is listed separately and new trips can start from it
+      isTemplate: !!t.isTemplate,
       members: freshIds || !Array.isArray(t.members) ? [] : [...new Set(t.members.map((m) => String(m).trim().toLowerCase()).filter(Boolean))],
       owner: freshIds ? '' : String(t.owner || '').toLowerCase(),
       updatedAt: freshIds ? 0 : Number(t.updatedAt) || 0,
@@ -463,7 +465,8 @@
     document.title = 'Swipe Itinerary';
     document.onkeydown = null;
     // Newest trip date first; trips without a start date yet (still being planned) on top
-    const trips = db.trips
+    const templates = db.trips.filter((t) => t.isTemplate);
+    const trips = db.trips.filter((t) => !t.isTemplate)
       .map((t, i) => ({ t, i, d: t.startDate || '' }))
       .sort((a, b) => (!a.d && !b.d ? a.i - b.i : !a.d ? -1 : !b.d ? 1 : b.d.localeCompare(a.d) || a.i - b.i))
       .map((x) => x.t);
@@ -508,15 +511,27 @@
           <div style="height:12px"></div>
           <button class="btn" id="sampleTrip">Try a sample trip</button>
         </div>`}
+      ${templates.length ? `
+        <h2 class="section-title">📑 Templates <span>${templates.length}</span></h2>
+        <ul class="trip-list templates">
+          ${templates.map((t) => `<li><button class="trip-card template" data-trip="${t.id}">
+            <h3>${esc(t.name)}</h3>
+            <div class="meta"><span>🗓 ${plural(t.days.length, 'day', 'days')}</span><span>📝 ${plural(tripItems(t).length, 'activity', 'activities')}</span>
+              <span>💰 ${esc(fmtBase(t, tripTotals(t).total))}</span></div>
+            <span class="use-tpl" data-use-tpl="${t.id}" role="button" tabindex="0">＋ Use</span>
+          </button></li>`).join('')}
+        </ul>` : ''}
       ${footerHTML()}
       <button class="fab" id="newTrip" aria-label="New trip">+</button>
     `;
-    app.querySelectorAll('[data-trip]').forEach((b) => b.addEventListener('click', () => {
+    app.querySelectorAll('[data-trip]').forEach((b) => b.addEventListener('click', (e) => {
+      const use = e.target.closest('[data-use-tpl]');
+      if (use) { openTripDialog(null, db.trips.find((t) => t.id === use.dataset.useTpl)); return; }
       delete ui.dayIndex[b.dataset.trip]; // so the trip opens on today's day (or the Overview)
       location.hash = `#/trip/${b.dataset.trip}`;
     }));
-    $('#newTrip').addEventListener('click', () => openTripDialog());
-    $('#newTripEmpty')?.addEventListener('click', () => openTripDialog());
+    $('#newTrip').addEventListener('click', openNewTripChooser);
+    $('#newTripEmpty')?.addEventListener('click', openNewTripChooser);
     $('#sampleTrip')?.addEventListener('click', createSample);
     wireSyncBar();
     $('#homeMenu').addEventListener('click', (e) => showMenu(e, [
@@ -545,7 +560,7 @@
     const chrome = `
       <header class="topbar">
         <button class="icon-btn" id="back" aria-label="Back">‹</button>
-        <h1>${esc(trip.name)}<small>${plural(trip.days.length, 'day', 'days')} · total ≈ ${esc(fmtBase(trip, T.total))}</small></h1>
+        <h1>${esc(trip.name)}<small>${trip.isTemplate ? '📑 Template · ' : ''}${plural(trip.days.length, 'day', 'days')} · total ≈ ${esc(fmtBase(trip, T.total))}</small></h1>
         <button class="icon-btn" id="tripMenu" aria-label="Trip options">⋯</button>
       </header>
 
@@ -564,6 +579,7 @@
     autoFillRates(trip).then((got) => {
       if (got.length && location.hash === `#/trip/${trip.id}`) { renderTrip(trip); toast(`💱 Got today's rate for ${got.join(', ')}`); }
     });
+    // (templates get a short note under the tabs explaining what they are)
     if (di === -1) { renderOverview(trip, chrome, T); return; }
     const day = trip.days[di];
     day.items = sortItems(day.items);
@@ -625,16 +641,25 @@
 
   function wireTripChrome(trip, di) {
     $('#back').addEventListener('click', () => { location.hash = '#/'; });
+    // templates: a note under the tabs with a shortcut to start a trip from it
+    if (trip.isTemplate && !app.querySelector('.tpl-banner')) {
+      app.querySelector('#dayTabs').insertAdjacentHTML('afterend', `<div class="tpl-banner">📑 This is a template — editing it doesn't change your trips.
+        <button type="button" class="link-btn" id="useThisTpl">＋ Start a trip from it</button></div>`);
+      $('#useThisTpl').addEventListener('click', () => openTripDialog(null, trip));
+    }
     $('#tripMenu').addEventListener('click', (e) => showMenu(e, [
-      { label: trip.members.length > 1 ? '👥 Sharing…' : '👥 Share trip', fn: () => openShareDialog(trip) },
-      { label: '✎ Edit trip details', fn: () => openTripDialog(trip) },
+      ...(trip.isTemplate
+        ? [{ label: '🆕 Start a new trip from this template', fn: () => openTripDialog(null, trip) }]
+        : [{ label: '📑 Save as template', fn: () => saveAsTemplate(trip) }]),
+      { label: trip.members.length > 1 ? '👥 Sharing…' : trip.isTemplate ? '👥 Share template' : '👥 Share trip', fn: () => openShareDialog(trip) },
+      { label: trip.isTemplate ? '✎ Edit template details' : '✎ Edit trip details', fn: () => openTripDialog(trip) },
       { label: '💱 Currencies & exchange rates', fn: () => openRatesDialog(trip) },
       { label: '📊 Overview (costs & budget)', fn: () => { ui.dayIndex[trip.id] = -1; renderTrip(trip); } },
       { label: '💸 Spending summary (who paid)', fn: () => openSummary(trip) },
       ...(di >= 0 ? [{ label: '📋 Share / copy this day', fn: () => copyDay(trip, di) }] : []),
       { label: '⬇️ Back up trip (JSON)', fn: () => exportJSON(trip) },
       { label: '🔄 Update app to latest version', fn: updateApp },
-      { label: '🗑 Delete trip', fn: () => deleteTrip(trip), danger: true },
+      { label: trip.isTemplate ? '🗑 Delete template' : '🗑 Delete trip', fn: () => deleteTrip(trip), danger: true },
     ]));
     app.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => {
       ui.dayIndex[trip.id] = Number(b.dataset.day);
@@ -1824,18 +1849,28 @@
   const tripForm = $('#tripForm');
   let tripCtx = null;
 
-  function openTripDialog(trip) {
+  let tripFromTpl = null; // template a new trip is being made from
+  function openTripDialog(trip, fromTemplate) {
     tripCtx = trip || null;
+    tripFromTpl = !trip && fromTemplate ? fromTemplate : null;
     tripForm.reset();
     const f = tripForm.elements;
-    $('#tripDialogTitle').textContent = trip ? 'Edit trip' : 'New trip';
+    const src = trip || tripFromTpl;
+    $('#tripDialogTitle').textContent = trip ? (trip.isTemplate ? 'Edit template' : 'Edit trip')
+      : tripFromTpl ? `New trip from “${tripFromTpl.name}”` : 'New trip';
     $('#tripDelete').style.display = trip ? '' : 'none';
-    f.currency.innerHTML = allCurOptions(trip ? trip.currency : 'MYR');
-    f.base.innerHTML = allCurOptions(trip ? trip.base : 'MYR');
+    $('#tripDelete').textContent = trip && trip.isTemplate ? 'Delete template' : 'Delete trip';
+    // templates have no dates
+    f.startDate.closest('.field').style.display = trip && trip.isTemplate ? 'none' : '';
+    f.currency.innerHTML = allCurOptions(src ? src.currency : 'MYR');
+    f.base.innerHTML = allCurOptions(src ? src.base : 'MYR');
     if (trip) {
       f.name.value = trip.name;
       f.startDate.value = trip.startDate || '';
       f.dayCount.value = trip.days.length;
+    } else if (tripFromTpl) {
+      f.name.value = tripFromTpl.name.replace(/\s*[-–(]?\s*template\)?\s*$/i, '').trim();
+      f.dayCount.value = tripFromTpl.days.length;
     } else {
       f.dayCount.value = 3;
     }
@@ -1862,9 +1897,11 @@
     const name = f.name.value.trim();
     if (!name) { f.name.focus(); return; }
     const count = Math.max(1, Math.min(60, parseInt(f.dayCount.value, 10) || 1));
-    const trip = tripCtx || { id: uid(), days: [], rates: {}, base: f.base.value, costs: [], allocs: [], travellers: 1 };
+    const trip = tripCtx
+      || (tripFromTpl ? copyTripPlan(tripFromTpl, false)
+        : { id: uid(), days: [], rates: {}, base: f.base.value, costs: [], allocs: [], travellers: 1 });
     trip.name = name;
-    trip.startDate = f.startDate.value;
+    trip.startDate = trip.isTemplate ? '' : f.startDate.value;
     trip.currency = normCur(f.currency.value) || 'MYR';
     rebaseRates(trip, normCur(f.base.value) || 'MYR');
 
@@ -1881,8 +1918,79 @@
     save();
     tripDialog.close();
     if (tripCtx) route();
-    else location.hash = `#/trip/${trip.id}`;
+    else {
+      if (tripFromTpl) toast(`🆕 New trip made from “${tripFromTpl.name}”`);
+      delete ui.dayIndex[trip.id];
+      location.hash = `#/trip/${trip.id}`;
+    }
   });
+
+  // ---------- Templates ----------
+  // A copy of a trip's plan: days, activities, transport, fares, trip costs and budget allocations.
+  // Left out: daily spending, ticks, dates, who paid, and sharing.
+  function copyTripPlan(src, asTemplate) {
+    const c = normalizeTrip(JSON.parse(JSON.stringify(src)), true);
+    c.isTemplate = asTemplate;
+    c.startDate = '';
+    c.lastPayer = '';
+    c.costs.forEach((x) => { x.paidBy = ''; });
+    c.days.forEach((d) => { d.spend = []; d.items.forEach((it) => { it.status = ''; }); });
+    return c;
+  }
+  function saveAsTemplate(trip) {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'sheet';
+    dlg.innerHTML = `<form method="dialog">
+      <div class="sheet-handle" tabindex="-1" autofocus></div>
+      <h2>📑 Save as template</h2>
+      <label class="field"><span>Template name</span>
+        <input type="text" name="tplName" value="${esc(trip.name + ' template')}" autocomplete="off" /></label>
+      <p class="muted-note">Copies the <b>days, activities, transport, fares, trip costs and budget allocations</b>.
+        Daily spending, ✓ ticks, dates, who paid and sharing are not copied. This trip stays as it is.</p>
+      <div class="sheet-actions"><span class="spacer"></span>
+        <button type="button" class="btn ghost" data-cancel>Cancel</button>
+        <button type="submit" class="btn primary">Save template</button></div>
+    </form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.querySelector('[data-cancel]').addEventListener('click', () => dlg.close());
+    dlg.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = dlg.querySelector('[name=tplName]').value.trim() || `${trip.name} template`;
+      const tpl = copyTripPlan(trip, true);
+      tpl.name = name;
+      db.trips.push(tpl);
+      save();
+      dlg.close();
+      toast(`📑 Saved as template “${name}” — find it under Templates on My Trips`);
+    });
+    dlg.showModal();
+  }
+  // "+" on My Trips: blank trip, or start from a template
+  function openNewTripChooser() {
+    const templates = db.trips.filter((t) => t.isTemplate);
+    if (!templates.length) { openTripDialog(); return; }
+    const dlg = document.createElement('dialog');
+    dlg.className = 'sheet';
+    dlg.innerHTML = `<form method="dialog">
+      <div class="sheet-handle" tabindex="-1" autofocus></div>
+      <h2>Add a trip</h2>
+      <button type="button" class="choice" data-blank><span class="ci">🆕</span><span><b>New trip</b><small>Start from scratch</small></span></button>
+      <h3 class="list-title">From a template</h3>
+      ${templates.map((t) => `<button type="button" class="choice" data-tpl="${t.id}"><span class="ci">📑</span>
+        <span><b>${esc(t.name)}</b><small>${plural(t.days.length, 'day', 'days')} · ${plural(tripItems(t).length, 'activity', 'activities')}</small></span></button>`).join('')}
+      <div class="sheet-actions"><span class="spacer"></span><button class="btn ghost">Cancel</button></div>
+    </form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) { dlg.close(); return; }
+      if (e.target.closest('[data-blank]')) { dlg.close(); openTripDialog(); return; }
+      const b = e.target.closest('[data-tpl]');
+      if (b) { dlg.close(); openTripDialog(null, db.trips.find((t) => t.id === b.dataset.tpl)); }
+    });
+    dlg.showModal();
+  }
   $('#tripCancel').addEventListener('click', () => tripDialog.close());
   $('#tripDelete').addEventListener('click', () => { tripDialog.close(); deleteTrip(tripCtx); });
 
@@ -1890,7 +1998,8 @@
     const others = otherMembers(trip);
     const msg = others.length
       ? `Remove "${trip.name}" from your trips?${trip.owner === sync.user?.email ? ` It will also be deleted for ${others.join(', ')}.` : ' The others keep their copy.'}`
-      : `Delete trip "${trip.name}" and all its activities and spending?`;
+      : trip.isTemplate ? `Delete template "${trip.name}"? Trips made from it are not affected.`
+        : `Delete trip "${trip.name}" and all its activities and spending?`;
     if (!confirm(msg)) return;
     cloudDelete(trip);
     db.trips = db.trips.filter((t) => t !== trip);
