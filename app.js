@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '3.9';
+  const APP_VERSION = '4.0';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -1063,7 +1063,7 @@
     return `
       <div class="table-wrap">
         <table>
-          <thead><tr><th class="st-col">Status</th><th>Time</th><th>Activity</th><th>Transport</th><th class="fee">Transport fees</th><th>Remarks</th></tr></thead>
+          <thead><tr><th class="st-col">Stat</th><th>Time</th><th>Activity</th><th>Transport</th><th class="fee">Fees</th><th>Remarks</th></tr></thead>
           <tbody>
             ${items.map((it) => {
               return `<tr data-item="${it.id}" class="${it.status}">
