@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '3.0';
+  const APP_VERSION = '3.1';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -402,6 +402,24 @@
 
   // ---------- Routing ----------
   const app = $('#app');
+
+  // ---------- iPhone home-screen app: bottom bars at the real bottom ----------
+  // With the see-through status bar, iOS can report the window as shorter than the screen (by about the
+  // status-bar height), so "bottom: 0" ends up that much too high. Measure the difference and move
+  // bottom-pinned things down by it. Only for iOS home-screen apps (navigator.standalone is iOS-only).
+  function fitIosGap() {
+    let gap = 0;
+    if (navigator.standalone === true && window.screen) {
+      const portrait = window.innerHeight > window.innerWidth;
+      const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+      const diff = full - window.innerHeight;
+      if (diff > 0 && diff < 100) gap = diff;
+    }
+    document.documentElement.style.setProperty('--ios-gap', `${gap}px`);
+  }
+  fitIosGap();
+  window.addEventListener('resize', fitIosGap);
+  window.addEventListener('orientationchange', () => setTimeout(fitIosGap, 300));
 
   // ---------- Top bar always on screen (fixed), page padded by its height ----------
   const barSizer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => fitTopbar()) : null;
