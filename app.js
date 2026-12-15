@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.6';
+  const APP_VERSION = '2.7';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -462,7 +462,11 @@
   function renderHome() {
     document.title = 'Swipe Itinerary';
     document.onkeydown = null;
-    const trips = db.trips;
+    // Newest trip date first; trips without a start date yet (still being planned) on top
+    const trips = db.trips
+      .map((t, i) => ({ t, i, d: t.startDate || '' }))
+      .sort((a, b) => (!a.d && !b.d ? a.i - b.i : !a.d ? -1 : !b.d ? 1 : b.d.localeCompare(a.d) || a.i - b.i))
+      .map((x) => x.t);
     app.innerHTML = `
       <header class="topbar">
         <h1>My Trips</h1>
@@ -1872,7 +1876,8 @@
     }
     while (trip.days.length < count) trip.days.push({ id: uid(), title: '', items: [], spend: [] });
 
-    if (!tripCtx) db.trips.unshift(trip);
+    // a brand-new trip gets every field a trip has (sharing, budget…), same as a loaded one
+    if (!tripCtx) db.trips.unshift(normalizeTrip(trip));
     save();
     tripDialog.close();
     if (tripCtx) route();
