@@ -85,16 +85,13 @@
           <input type="number" name="dayCount" min="1" max="60" value="1" inputmode="numeric" />
         </label>
       </div>
-      <div class="field-row">
-        <label class="field">
-          <span>Main currency</span>
-          <select name="currency"></select>
-        </label>
-        <label class="field">
-          <span>Convert totals to</span>
-          <select name="base"></select>
-        </label>
-      </div>
+      <label class="field">
+        <span>Trip currency</span>
+        <select name="currency"></select>
+        <small class="field-hint" id="tripCurHint"></small>
+      </label>
+      <!-- totals are always converted to the home currency (⋯ on My Trips); kept for the form, not shown -->
+      <select name="base" hidden aria-hidden="true" tabindex="-1"></select>
       <div class="sheet-actions">
         <button type="button" class="btn ghost danger" id="tripDelete">Delete trip</button>
         <span class="spacer"></span>

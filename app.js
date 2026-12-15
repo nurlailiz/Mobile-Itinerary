@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '3.3';
+  const APP_VERSION = '3.4';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -558,6 +558,7 @@
     wireSyncBar();
     fitMoneyRows();
     $('#homeMenu').addEventListener('click', (e) => showMenu(e, [
+      { label: `🏠 Home currency: ${homeCur()}`, fn: openHomeCurrencyDialog },
       { label: '🧪 Add sample trip', fn: createSample },
       { label: '⬇️ Back up all trips (JSON)', fn: exportJSON },
       { label: '⬆️ Restore from backup', fn: () => $('#importFile').click() },
@@ -1896,8 +1897,18 @@
     $('#tripDelete').textContent = trip && trip.isTemplate ? 'Delete template' : 'Delete trip';
     // templates have no dates
     f.startDate.closest('.field').style.display = trip && trip.isTemplate ? 'none' : '';
-    f.currency.innerHTML = allCurOptions(src ? src.currency : 'MYR');
-    f.base.innerHTML = allCurOptions(src ? src.base : 'MYR');
+    const home = homeCur();
+    f.currency.innerHTML = allCurOptions(src ? src.currency : home);
+    // existing trips keep theirs; new trips (also from a template) use the home currency
+    f.base.innerHTML = allCurOptions(trip ? trip.base : home);
+    const showHint = () => {
+      const c = f.currency.value; const b = f.base.value;
+      $('#tripCurHint').textContent = c === b
+        ? `Same as your home currency (${b}). Pick the local currency if you're travelling abroad, e.g. KRW for Korea.`
+        : `Use ${c} or ${b} for any amount — ${c} amounts also show the ${b} value underneath.`;
+    };
+    f.currency.onchange = showHint;
+    setTimeout(showHint, 0);
     if (trip) {
       f.name.value = trip.name;
       f.startDate.value = trip.startDate || '';
@@ -1933,11 +1944,11 @@
     const count = Math.max(1, Math.min(60, parseInt(f.dayCount.value, 10) || 1));
     const trip = tripCtx
       || (tripFromTpl ? copyTripPlan(tripFromTpl, false)
-        : { id: uid(), days: [], rates: {}, base: f.base.value, costs: [], allocs: [], travellers: 1 });
+        : { id: uid(), days: [], rates: {}, base: homeCur(), costs: [], allocs: [], travellers: 1 });
     trip.name = name;
     trip.startDate = trip.isTemplate ? '' : f.startDate.value;
     trip.currency = normCur(f.currency.value) || 'MYR';
-    rebaseRates(trip, normCur(f.base.value) || 'MYR');
+    rebaseRates(trip, tripCtx ? (normCur(f.base.value) || trip.base) : homeCur());
 
     if (count < trip.days.length) {
       const dropped = trip.days.slice(count);
@@ -1958,6 +1969,43 @@
       location.hash = `#/trip/${trip.id}`;
     }
   });
+
+  // ---------- Home currency: the currency of the country you live in (e.g. MYR) ----------
+  // Every trip shows totals in it; amounts in a trip's own currency also show their home-currency value.
+  function homeCur() {
+    try { return normCur(localStorage.getItem(STORE_KEY + '.home')) || 'MYR'; } catch (e) { return 'MYR'; }
+  }
+  function openHomeCurrencyDialog() {
+    const cur = homeCur();
+    const dlg = document.createElement('dialog');
+    dlg.className = 'sheet';
+    dlg.innerHTML = `<form method="dialog">
+      <div class="sheet-handle" tabindex="-1" autofocus></div>
+      <h2>🏠 Home currency</h2>
+      <p class="muted-note">The money of the country you live in. Every trip shows its totals in it, and amounts in a trip's own currency also show the ${esc(cur)} value underneath.</p>
+      <label class="field"><span>Home currency</span><select name="home">${allCurOptions(cur)}</select></label>
+      <div class="sheet-actions"><span class="spacer"></span>
+        <button type="button" class="btn ghost" data-cancel>Cancel</button>
+        <button type="submit" class="btn primary">Save</button></div>
+    </form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.querySelector('[data-cancel]').addEventListener('click', () => dlg.close());
+    dlg.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const next = normCur(dlg.querySelector('[name=home]').value) || 'MYR';
+      try { localStorage.setItem(STORE_KEY + '.home', next); } catch (err) { /* ignore */ }
+      // existing trips follow, so everything is in the same home currency
+      let changed = 0;
+      db.trips.forEach((t) => { if (t.base !== next) { rebaseRates(t, next); changed++; } });
+      if (changed) save();
+      dlg.close(); route();
+      toast(`🏠 Home currency: ${next}${changed ? ` — updated ${plural(changed, 'trip', 'trips')}` : ''}`);
+      // get exchange rates to the new home currency right away (when online)
+      if (changed) Promise.all(db.trips.map((t) => autoFillRates(t))).then((got) => { if (got.some((g) => g.length)) route(); });
+    });
+    dlg.showModal();
+  }
 
   // ---------- Templates ----------
   // A copy of a trip's plan: days, activities, transport, fares, trip costs and budget allocations.
