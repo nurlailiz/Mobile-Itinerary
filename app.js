@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '3.4';
+  const APP_VERSION = '3.5';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -487,7 +487,7 @@
     document.body.classList.add('page-home'); // white page, black trip cards
     document.onkeydown = null;
     // Newest trip date first; trips without a start date yet (still being planned) on top
-    const templates = db.trips.filter((t) => t.isTemplate);
+    // templates are not listed here; they're picked from the + button
     const trips = db.trips.filter((t) => !t.isTemplate)
       .map((t, i) => ({ t, i, d: t.startDate || '' }))
       .sort((a, b) => (!a.d && !b.d ? a.i - b.i : !a.d ? -1 : !b.d ? 1 : b.d.localeCompare(a.d) || a.i - b.i))
@@ -533,16 +533,6 @@
           <div style="height:12px"></div>
           <button class="btn" id="sampleTrip">Try a sample trip</button>
         </div>`}
-      ${templates.length ? `
-        <h2 class="section-title">📑 Templates <span>${templates.length}</span></h2>
-        <ul class="trip-list templates">
-          ${templates.map((t) => `<li><button class="trip-card template" data-trip="${t.id}">
-            <h3>${esc(t.name)}</h3>
-            <div class="meta"><span>🗓 ${plural(t.days.length, 'day', 'days')}</span><span>📝 ${plural(tripItems(t).length, 'activity', 'activities')}</span>
-              <span>💰 ${esc(fmtBase(t, tripTotals(t).total))}</span></div>
-            <span class="use-tpl" data-use-tpl="${t.id}" role="button" tabindex="0">＋ Use</span>
-          </button></li>`).join('')}
-        </ul>` : ''}
       ${footerHTML()}
       <button class="add-bar" id="newTrip" aria-label="Add a trip"><span>+</span></button>
     `;
@@ -2044,34 +2034,58 @@
       db.trips.push(tpl);
       save();
       dlg.close();
-      toast(`📑 Saved as template “${name}” — find it under Templates on My Trips`);
+      toast(`📑 Saved as template “${name}” — find it under + on My Trips`);
     });
     dlg.showModal();
   }
   // "+" on My Trips: blank trip, or start from a template
+  // small helper for the pop-up sheets made on the fly
+  function popupSheet(html, onClick) {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'sheet';
+    dlg.innerHTML = `<form method="dialog"><div class="sheet-handle" tabindex="-1" autofocus></div>${html}</form>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); else onClick(e, dlg); });
+    dlg.showModal();
+    return dlg;
+  }
+  // "+" on My Trips: Template (left) or New trip (right)
   function openNewTripChooser() {
     const templates = db.trips.filter((t) => t.isTemplate);
     if (!templates.length) { openTripDialog(); return; }
-    const dlg = document.createElement('dialog');
-    dlg.className = 'sheet';
-    dlg.innerHTML = `<form method="dialog">
-      <div class="sheet-handle" tabindex="-1" autofocus></div>
+    popupSheet(`
       <h2>Add a trip</h2>
-      <button type="button" class="choice" data-blank><span class="ci">🆕</span><span><b>New trip</b><small>Start from scratch</small></span></button>
-      <h3 class="list-title">From a template</h3>
-      ${templates.map((t) => `<button type="button" class="choice" data-tpl="${t.id}"><span class="ci">📑</span>
-        <span><b>${esc(t.name)}</b><small>${plural(t.days.length, 'day', 'days')} · ${plural(tripItems(t).length, 'activity', 'activities')}</small></span></button>`).join('')}
-      <div class="sheet-actions"><span class="spacer"></span><button class="btn ghost">Cancel</button></div>
-    </form>`;
-    document.body.appendChild(dlg);
-    dlg.addEventListener('close', () => dlg.remove());
-    dlg.addEventListener('click', (e) => {
-      if (e.target === dlg) { dlg.close(); return; }
-      if (e.target.closest('[data-blank]')) { dlg.close(); openTripDialog(); return; }
-      const b = e.target.closest('[data-tpl]');
-      if (b) { dlg.close(); openTripDialog(null, db.trips.find((t) => t.id === b.dataset.tpl)); }
+      <div class="choice-row">
+        <button type="button" class="choice big" data-pick-tpl><span class="ci">📑</span><b>Template</b><small>${plural(templates.length, 'template', 'templates')}</small></button>
+        <button type="button" class="choice big primary" data-blank><span class="ci">🆕</span><b>New trip</b><small>Start from scratch</small></button>
+      </div>
+      <div class="sheet-actions"><span class="spacer"></span><button class="btn ghost">Cancel</button></div>`,
+    (e, dlg) => {
+      if (e.target.closest('[data-blank]')) { dlg.close(); openTripDialog(); }
+      else if (e.target.closest('[data-pick-tpl]')) { dlg.close(); openTemplatePicker(); }
     });
-    dlg.showModal();
+  }
+  // list of templates: tap one to start a trip from it; ✎ opens the template itself (edit / delete)
+  function openTemplatePicker() {
+    const templates = db.trips.filter((t) => t.isTemplate);
+    popupSheet(`
+      <h2>📑 Choose a template</h2>
+      ${templates.length ? `<div class="tpl-list">${templates.map((t) => `
+        <div class="tpl-row">
+          <button type="button" class="choice" data-tpl="${t.id}"><span class="ci">📑</span>
+            <span><b>${esc(t.name)}</b><small>${plural(t.days.length, 'day', 'days')} · ${plural(tripItems(t).length, 'activity', 'activities')} · ${esc(fmtBase(t, tripTotals(t).total))}</small></span></button>
+          <button type="button" class="tpl-edit" data-edit-tpl="${t.id}" aria-label="Open ${esc(t.name)} to edit">✎</button>
+        </div>`).join('')}</div>`
+        : '<p class="muted-note">No templates yet. Open a trip and use ⋯ → 📑 Save as template.</p>'}
+      <p class="muted-note">Tap a template to start a new trip from it, or ✎ to edit or delete the template.</p>
+      <div class="sheet-actions"><span class="spacer"></span><button class="btn ghost">Cancel</button></div>`,
+    (e, dlg) => {
+      const use = e.target.closest('[data-tpl]');
+      const edit = e.target.closest('[data-edit-tpl]');
+      if (use) { dlg.close(); openTripDialog(null, db.trips.find((t) => t.id === use.dataset.tpl)); }
+      else if (edit) { dlg.close(); delete ui.dayIndex[edit.dataset.editTpl]; location.hash = `#/trip/${edit.dataset.editTpl}`; }
+    });
   }
   $('#tripCancel').addEventListener('click', () => tripDialog.close());
   $('#tripDelete').addEventListener('click', () => { tripDialog.close(); deleteTrip(tripCtx); });

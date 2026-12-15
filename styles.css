@@ -617,3 +617,16 @@ body.page-home .app-footer { padding: 24px 16px calc(90px + var(--bottom-safe));
 /* white ring keeps the bar distinct when a black card scrolls behind it */
 .add-bar { box-shadow: 0 0 0 5px var(--page, #f1efec), 0 12px 28px rgba(0, 0, 0, .28); }
 .field-hint { color: var(--muted); font-size: .8rem; line-height: 1.35; text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* + chooser: Template | New trip side by side */
+.choice-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+button.choice.big { flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; padding: 18px 10px; min-height: 128px; }
+button.choice.big .ci { font-size: 2rem; }
+button.choice.big b { font-size: 1.05rem; }
+button.choice.big.primary { background: #111816; color: #fff; border-color: #111816; }
+button.choice.big.primary small { color: rgba(255, 255, 255, .7); }
+.tpl-list { display: grid; gap: 8px; }
+.tpl-row { display: flex; gap: 8px; align-items: stretch; }
+.tpl-row .choice { flex: 1; min-width: 0; }
+.tpl-row .choice b { overflow: hidden; text-overflow: ellipsis; }
+.tpl-edit { flex: none; width: 48px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--muted); font-size: 1.1rem; }
