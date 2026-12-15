@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '3.2';
+  const APP_VERSION = '3.3';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -403,10 +403,11 @@
   // ---------- Routing ----------
   const app = $('#app');
 
-  // ---------- iPhone home-screen app: bottom bars at the real bottom ----------
-  // With the see-through status bar, iOS can report the window as shorter than the screen (by about the
-  // status-bar height), so "bottom: 0" ends up that much too high. Measure the difference and move
-  // bottom-pinned things down by it. Only for iOS home-screen apps (navigator.standalone is iOS-only).
+  // ---------- iPhone home-screen app with a short window ----------
+  // With the see-through status bar, iOS can give the app a window shorter than the screen (by about the
+  // status-bar height); nothing can be drawn below it. In that case the window doesn't reach the home
+  // bar, so bottom-pinned things drop the home-bar spacing and sit as low as they can.
+  // Only for iOS home-screen apps (navigator.standalone is iOS-only).
   function fitIosGap() {
     let gap = 0;
     if (navigator.standalone === true && window.screen) {
@@ -416,6 +417,8 @@
       if (diff > 0 && diff < 100) gap = diff;
     }
     document.documentElement.style.setProperty('--ios-gap', `${gap}px`);
+    // the window then stops above the home bar: drop the home-bar spacing, but never draw below the window
+    document.documentElement.classList.toggle('ios-short', gap > 0);
   }
   fitIosGap();
   window.addEventListener('resize', fitIosGap);

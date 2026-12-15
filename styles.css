@@ -34,7 +34,8 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 html, body { margin: 0; height: 100%; overscroll-behavior: none; }
 /* --ios-gap: how much shorter iOS reports the screen in a home-screen app (see app.js); 0 elsewhere */
-:root { --ios-gap: 0px; }
+:root { --ios-gap: 0px; --bottom-safe: var(--safe-bottom); }
+:root.ios-short { --bottom-safe: 0px; }
 body {
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
@@ -71,7 +72,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn:active { transform: scale(.97); }
 
 .fab {
-  position: fixed; right: max(18px, calc(50% - 262px)); bottom: calc(22px + var(--safe-bottom) - var(--ios-gap));
+  position: fixed; right: max(18px, calc(50% - 262px)); bottom: calc(22px + var(--bottom-safe));
   width: 60px; height: 60px; border-radius: 50%; border: 0;
   background: var(--brand); color: #fff; font-size: 2rem; line-height: 1;
   box-shadow: 0 8px 22px rgba(15,118,110,.45); z-index: 6;
@@ -252,7 +253,7 @@ textarea { resize: vertical; }
 .menu button.danger { color: var(--danger); }
 
 #toast {
-  position: fixed; left: 50%; bottom: calc(96px + var(--safe-bottom) - var(--ios-gap)); transform: translate(-50%, 20px);
+  position: fixed; left: 50%; bottom: calc(96px + var(--bottom-safe)); transform: translate(-50%, 20px);
   background: #13201d; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: .9rem;
   opacity: 0; pointer-events: none; transition: all .25s; z-index: 50; white-space: nowrap;
 }
@@ -575,8 +576,9 @@ button.choice small { color: var(--muted); }
 /* ---------- My Trips page: white background, black trip cards, long + bar ---------- */
 body.page-home {
   /* soft cream instead of pure white — easier on the eyes */
-  --page: #f6f1e7;
-  --bg: var(--page); --surface: #ede6d8; --surface-2: #e6dece; --text: #1c1a16; --muted: #6f685c; --line: #ddd4c3;
+  /* warm grey — soft, not pure white */
+  --page: #f1efec;
+  --bg: var(--page); --surface: #e6e3de; --surface-2: #dedad3; --text: #1b1a18; --muted: #6b6862; --line: #d9d5ce;
   --brand: #0f766e; --brand-soft: #ccfbf1;
   background: var(--page); color: var(--text); color-scheme: light;
 }
@@ -604,13 +606,13 @@ body.page-home .sync-bar.on { background: var(--surface); }
 /* the long + bar, always at the bottom of the screen */
 .add-bar {
   position: fixed; z-index: 6; left: 50%; transform: translateX(-50%);
-  bottom: calc(14px + var(--safe-bottom) - var(--ios-gap)); width: calc(100% - 32px); max-width: 528px; height: 58px;
+  bottom: calc(12px + var(--bottom-safe)); width: calc(100% - 32px); max-width: 528px; height: 58px;
   border: 0; border-radius: 18px; background: #111816; color: #fff;
   display: grid; place-items: center; box-shadow: 0 10px 24px rgba(0, 0, 0, .22);
 }
 .add-bar span { font-size: 2rem; font-weight: 300; line-height: 1; }
 .add-bar:active { transform: translateX(-50%) scale(.98); }
 /* room so the last card and the footer are never hidden behind the bar */
-body.page-home .app-footer { padding: 24px 16px calc(92px + var(--safe-bottom)); }
+body.page-home .app-footer { padding: 24px 16px calc(90px + var(--bottom-safe)); }
 /* white ring keeps the bar distinct when a black card scrolls behind it */
-.add-bar { box-shadow: 0 0 0 5px var(--page, #f6f1e7), 0 12px 28px rgba(0, 0, 0, .28); }
+.add-bar { box-shadow: 0 0 0 5px var(--page, #f1efec), 0 12px 28px rgba(0, 0, 0, .28); }
