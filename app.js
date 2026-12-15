@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.4';
+  const APP_VERSION = '2.5';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -352,6 +352,16 @@
     d.setDate(d.getDate() + i);
     return d;
   }
+  // Which day of the trip is today (index), or before / after the trip
+  function tripTiming(trip) {
+    const start = dayDate(trip, 0);
+    if (!start) return { state: 'undated', index: -1 };
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const diff = Math.round((today - start) / 86400000);
+    if (diff < 0) return { state: 'upcoming', index: -1, daysToGo: -diff };
+    if (diff < trip.days.length) return { state: 'ongoing', index: diff };
+    return { state: 'ended', index: -1 };
+  }
   const fmtDate = (d, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => (d ? d.toLocaleDateString(undefined, opts) : '');
   const tripItems = (trip) => trip.days.flatMap((d) => d.items);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -454,8 +464,12 @@
             const start = dayDate(t, 0);
             const end = dayDate(t, t.days.length - 1);
             const spend = tripSpend(t);
-            return `<li><button class="trip-card" data-trip="${t.id}">
+            const when = tripTiming(t);
+            return `<li><button class="trip-card ${when.state}" data-trip="${t.id}">
+              ${when.state === 'ended' ? '<span class="stamp" aria-label="Trip completed">✓ Completed</span>' : ''}
               <h3>${esc(t.name)}</h3>
+              ${when.state === 'ongoing' ? `<span class="now-badge">● Today · Day ${when.index + 1}</span>`
+                : when.state === 'upcoming' && when.daysToGo <= 30 ? `<span class="soon-badge">In ${plural(when.daysToGo, 'day', 'days')}</span>` : ''}
               <div class="meta">
                 ${start ? `<span>📅 ${esc(fmtDate(start, { day: 'numeric', month: 'short' }))}${t.days.length > 1 ? ' – ' + esc(fmtDate(end, { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</span>` : ''}
                 <span>🗓 ${plural(t.days.length, 'day', 'days')}</span>
@@ -478,7 +492,10 @@
       ${footerHTML()}
       <button class="fab" id="newTrip" aria-label="New trip">+</button>
     `;
-    app.querySelectorAll('[data-trip]').forEach((b) => b.addEventListener('click', () => { location.hash = `#/trip/${b.dataset.trip}`; }));
+    app.querySelectorAll('[data-trip]').forEach((b) => b.addEventListener('click', () => {
+      delete ui.dayIndex[b.dataset.trip]; // so the trip opens on today's day (or the Overview)
+      location.hash = `#/trip/${b.dataset.trip}`;
+    }));
     $('#newTrip').addEventListener('click', () => openTripDialog());
     $('#newTripEmpty')?.addEventListener('click', () => openTripDialog());
     $('#sampleTrip')?.addEventListener('click', createSample);
@@ -501,6 +518,8 @@
       }
     } catch (e) { /* ignore */ }
     // -1 = the Overview dashboard (shown before Day 1, and opened first)
+    const timing = tripTiming(trip);
+    if (ui.dayIndex[trip.id] === undefined && timing.state === 'ongoing') ui.dayIndex[trip.id] = timing.index;
     const di = Math.min(ui.dayIndex[trip.id] ?? -1, trip.days.length - 1);
     ui.dayIndex[trip.id] = di;
     const T = tripTotals(trip);
@@ -517,8 +536,8 @@
           <span>Costs &amp; budget</span>
         </button>
         ${trip.days.map((d, i) => `
-          <button class="day-tab ${i === di ? 'active' : ''}" data-day="${i}">
-            <b>Day ${i + 1}</b>
+          <button class="day-tab ${i === di ? 'active' : ''} ${timing.state === 'ongoing' && timing.index === i ? 'today' : ''}" data-day="${i}">
+            <b>Day ${i + 1}${timing.state === 'ongoing' && timing.index === i ? ' <i class="today-dot">Today</i>' : ''}</b>
             <span>${esc(fmtDate(dayDate(trip, i)) || d.title || plural(d.items.length, 'item', 'items'))}</span>
           </button>`).join('')}
         <button class="day-tab add" id="addDay" aria-label="Add day">+</button>
