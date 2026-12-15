@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '3.8';
+  const APP_VERSION = '3.9';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -1063,21 +1063,20 @@
     return `
       <div class="table-wrap">
         <table>
-          <thead><tr><th class="st-col">Status</th><th>#</th><th>Time</th><th>Activity</th><th>Transport</th><th class="fee">Transport fees</th><th>Remarks</th></tr></thead>
+          <thead><tr><th class="st-col">Status</th><th>Time</th><th>Activity</th><th>Transport</th><th class="fee">Transport fees</th><th>Remarks</th></tr></thead>
           <tbody>
-            ${items.map((it, i) => {
+            ${items.map((it) => {
               return `<tr data-item="${it.id}" class="${it.status}">
                 <td class="st-col">${statusButtons(it)}</td>
-                <td>${i + 1}</td>
                 <td class="t">${esc(fmtTime(it.time) || '—')}${it.endTime ? `<br><small>→ ${esc(fmtTime(it.endTime))}</small>` : ''}</td>
-                <td><b>${esc(it.activity)}</b></td>
+                <td class="act"><b>${esc(it.activity)}</b></td>
                 <td class="legs-cell">${it.legs.length ? it.legs.map((l, k) => `<div class="leg-line">${k ? '<i>↓</i>' : ''}${modeOf(l.mode).icon} ${legHTML(l)}</div>`).join('') : '—'}</td>
                 <td class="fee">${feesBlock(trip, it.fees, true)}</td>
                 <td class="rem">${esc(it.remarks || '')}</td>
               </tr>`;
             }).join('')}
           </tbody>
-          <tfoot><tr><td></td><td colspan="3">Total transport fees</td><td class="fee">${esc(fmtDual(trip, itemFees(items)))}</td><td></td></tr></tfoot>
+          <tfoot><tr><td colspan="4">Total transport fees</td><td class="fee">${esc(fmtDual(trip, itemFees(items)))}</td><td></td></tr></tfoot>
         </table>
       </div>
       <button class="btn add-row-btn" id="sheetAdd">+ Add row</button>`;
