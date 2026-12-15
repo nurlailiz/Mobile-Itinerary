@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '3.6';
+  const APP_VERSION = '3.7';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -443,6 +443,43 @@
   }
   window.addEventListener('hashchange', route);
 
+  // ---------- Opening a trip: the tapped card grows into the trip page (and shrinks back on ‹) ----------
+  // Uses the browser's View Transitions; phones without them get a quick fade + zoom instead.
+  // Turned off when the phone's "Reduce motion" setting is on.
+  const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  let homeScroll = 0;
+  function navigateTrip(hash, tripId, dir) {
+    if (dir === 'open') homeScroll = window.scrollY;
+    if (reduceMotion.matches || document.querySelector('dialog[open]')) { location.hash = hash; return; }
+    const root = document.documentElement;
+    const show = () => {
+      history.pushState(null, '', hash); // no hashchange event, so we render here ourselves
+      route();
+      window.scrollTo(0, dir === 'open' ? 0 : homeScroll);
+    };
+    if (!document.startViewTransition) {
+      show();
+      app.dataset.zoom = dir;
+      clearTimeout(navigateTrip.t);
+      navigateTrip.t = setTimeout(() => { delete app.dataset.zoom; }, 340);
+      return;
+    }
+    const card = () => app.querySelector(`.trip-card[data-trip="${tripId}"]`);
+    // The card and the whole trip page share one name, so the browser morphs one into the other
+    if (dir === 'open') { const c = card(); if (c) c.style.viewTransitionName = 'trip-open'; } else root.style.viewTransitionName = 'trip-open';
+    root.classList.add('vt-' + dir);
+    const vt = document.startViewTransition(() => {
+      show();
+      if (dir === 'open') root.style.viewTransitionName = 'trip-open';
+      else { root.style.viewTransitionName = ''; const c = card(); if (c) c.style.viewTransitionName = 'trip-open'; }
+    });
+    vt.finished.catch(() => {}).then(() => {
+      root.style.viewTransitionName = '';
+      root.classList.remove('vt-' + dir);
+      const c = card(); if (c) c.style.viewTransitionName = '';
+    });
+  }
+
   // ---------- Swipe left / right between Overview and the days ----------
   // Swipes that start on things that scroll sideways themselves (cards, day tabs, the sheet table,
   // chip rows) or on form fields are left alone. Near the left edge is left to the phone's own back gesture.
@@ -540,7 +577,7 @@
       const use = e.target.closest('[data-use-tpl]');
       if (use) { openTripDialog(null, db.trips.find((t) => t.id === use.dataset.useTpl)); return; }
       delete ui.dayIndex[b.dataset.trip]; // so the trip opens on today's day (or the Overview)
-      location.hash = `#/trip/${b.dataset.trip}`;
+      navigateTrip(`#/trip/${b.dataset.trip}`, b.dataset.trip, 'open');
     }));
     $('#newTrip').addEventListener('click', openNewTripChooser);
     $('#newTripEmpty')?.addEventListener('click', openNewTripChooser);
@@ -665,7 +702,7 @@
   }
 
   function wireTripChrome(trip, di) {
-    $('#back').addEventListener('click', () => { location.hash = '#/'; });
+    $('#back').addEventListener('click', () => { navigateTrip('#/', trip.id, 'close'); });
     // templates: a note under the tabs with a shortcut to start a trip from it
     if (trip.isTemplate && !app.querySelector('.tpl-banner')) {
       app.querySelector('#dayTabs').insertAdjacentHTML('afterend', `<div class="tpl-banner">📑 This is a template — editing it doesn't change your trips.
