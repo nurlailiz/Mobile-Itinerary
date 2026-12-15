@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.5';
+  const APP_VERSION = '2.6';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -400,6 +400,18 @@
 
   // ---------- Routing ----------
   const app = $('#app');
+
+  // ---------- Top bar always on screen (fixed), page padded by its height ----------
+  const barSizer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => fitTopbar()) : null;
+  function fitTopbar() {
+    const bar = app.querySelector('.topbar');
+    app.style.paddingTop = bar ? `${bar.offsetHeight}px` : '';
+  }
+  new MutationObserver(() => {
+    const bar = app.querySelector(':scope > .topbar');
+    if (bar && !bar.dataset.sized) { bar.dataset.sized = '1'; if (barSizer) barSizer.observe(bar); fitTopbar(); }
+  }).observe(app, { childList: true });
+
   function route() {
     const m = location.hash.match(/^#\/trip\/([\w-]+)/);
     const trip = m && db.trips.find((t) => t.id === m[1]);
@@ -453,19 +465,18 @@
     const trips = db.trips;
     app.innerHTML = `
       <header class="topbar">
-        <h1>My Trips<small>Plan like a sheet, swipe like flashcards</small></h1>
+        <h1>My Trips</h1>
         <button class="icon-btn" id="homeMenu" aria-label="More">⋯</button>
       </header>
       <div id="syncBar">${syncBarHTML()}</div>
       ${trips.length ? `
         <ul class="trip-list">
           ${trips.map((t) => {
-            const items = tripItems(t);
             const start = dayDate(t, 0);
             const end = dayDate(t, t.days.length - 1);
             const spend = tripSpend(t);
             const when = tripTiming(t);
-            return `<li><button class="trip-card ${when.state}" data-trip="${t.id}">
+            return `<li><button class="trip-card ${when.state} ${t.members.length > 1 ? 'has-shared' : ''}" data-trip="${t.id}">
               ${when.state === 'ended' ? '<span class="stamp" aria-label="Trip completed">✓ Completed</span>' : ''}
               <h3>${esc(t.name)}</h3>
               ${when.state === 'ongoing' ? `<span class="now-badge">● Today · Day ${when.index + 1}</span>`
@@ -473,11 +484,15 @@
               <div class="meta">
                 ${start ? `<span>📅 ${esc(fmtDate(start, { day: 'numeric', month: 'short' }))}${t.days.length > 1 ? ' – ' + esc(fmtDate(end, { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</span>` : ''}
                 <span>🗓 ${plural(t.days.length, 'day', 'days')}</span>
-                <span>📝 ${plural(items.length, 'activity', 'activities')}</span>
-                <span>💰 Total ≈ ${esc(fmtBase(t, tripTotals(t).total))}</span>
-                ${spend.length ? `<span>💸 Spent ${esc(fmtBase(t, sumBase(t, spend)))}</span>` : ''}
-                ${t.members.length > 1 ? `<span class="shared-badge">👥 Shared with ${esc(otherMembers(t).map(shortEmail).join(', '))}</span>` : ''}
               </div>
+              <div class="meta money-row">
+                <span>💰 Total <b>${esc(fmtBase(t, tripTotals(t).total))}</b></span>
+                ${spend.length ? `<span>💸 Spent <b>${esc(fmtBase(t, sumBase(t, spend)))}</b></span>` : ''}
+              </div>
+              ${t.members.length > 1 ? (() => {
+                const others = otherMembers(t);
+                return `<span class="shared-count" title="Shared with ${esc(others.join(', '))}" aria-label="Shared with ${plural(others.length, 'person', 'people')}">👥 ${others.length}</span>`;
+              })() : ''}
             </button></li>`;
           }).join('')}
         </ul>` : `
@@ -1028,9 +1043,15 @@
       menu.appendChild(b);
     });
     app.appendChild(menu);
+    // open right under the ⋯ button wherever the page is scrolled; keep it on screen
+    const r = (evt.currentTarget || evt.target).getBoundingClientRect();
+    menu.style.top = `${Math.round(r.bottom + 6)}px`;
+    menu.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+    menu.style.maxHeight = `${Math.max(160, window.innerHeight - r.bottom - 16)}px`;
     setTimeout(() => document.addEventListener('click', closeMenu, { once: true }));
   }
   function closeMenu() { $('#menu')?.remove(); }
+  window.addEventListener('scroll', () => { if ($('#menu')) closeMenu(); }, { passive: true });
 
   // ---------- Item dialog ----------
   const itemDialog = $('#itemDialog');
