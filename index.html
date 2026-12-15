@@ -150,6 +150,25 @@
           <a class="xe" id="spendXe" href="#" target="_blank" rel="noopener">XE ↗</a></div>
       </div>
       <div class="converted" id="spendConverted"></div>
+      <details class="more" id="calcMore" hidden>
+        <summary>Calculate per day / per person <span>(optional)</span></summary>
+        <label class="field">
+          <span id="perDayLabel">Amount per day</span>
+          <input type="number" name="perDay" inputmode="decimal" step="any" min="0" placeholder="e.g. 30000" />
+        </label>
+        <div class="field-row">
+          <div class="field">
+            <span>Days</span>
+            <div class="calc-fixed"><b id="calcDays"></b><small>from the itinerary</small></div>
+          </div>
+          <label class="field">
+            <span>People</span>
+            <input type="number" name="people" inputmode="numeric" step="1" min="1" max="99" />
+          </label>
+        </div>
+        <p class="calc-result" id="calcResult"></p>
+        <button type="button" class="link-btn" id="calcClear">Don’t calculate — I’ll type the amount</button>
+      </details>
       <div class="field" id="payerField">
         <span id="payerLabel">Who paid</span>
         <div class="chips" id="payerChips"></div>

@@ -498,3 +498,13 @@ td.st-col .status-btns button { width: 30px; height: 30px; font-size: .85rem; }
 .alloc-row select, .alloc-row input { padding: 10px 12px; }
 .alloc-rest { font-size: .9rem; color: var(--muted); padding: 2px 2px; }
 .alloc-rest b { color: var(--text); }
+
+/* Allocation worked out per day / per person */
+.calc-fixed { display: grid; padding: 9px 14px; border-radius: 14px; background: var(--surface-2); min-height: 48px; align-content: center; }
+.calc-fixed small { color: var(--muted); font-size: .75rem; }
+.calc-result { margin: 0; font-size: .95rem; }
+.calc-result b { font-size: 1.05rem; }
+#calcClear { justify-self: start; font-size: .88rem; }
+input.calculated { background: var(--surface-2); color: var(--muted); }
+.calc-line { display: block; color: var(--muted); }
+.calc-result b { white-space: nowrap; }

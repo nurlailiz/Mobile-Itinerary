@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.2';
+  const APP_VERSION = '2.3';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -107,6 +107,9 @@
     // forWho: optional person the money is set aside for (e.g. "Lee")
     const allocs = (Array.isArray(t.allocs) ? t.allocs : []).map((a) => {
       const out = { ...money(a), paidBy: '', forWho: String(a?.forWho || '').trim() };
+      // optional: amount worked out as perDay × trip days × people (kept in sync when days change)
+      out.calc = a?.calc && num(a.calc.perDay) > 0
+        ? { perDay: num(a.calc.perDay), people: Math.max(1, Math.min(99, parseInt(a.calc.people, 10) || 1)) } : null;
       if (a?.id) allocIds[a.id] = out.id;
       return out;
     });
@@ -139,6 +142,7 @@
       })),
     }));
     if (!days.length) days.push({ id: uid(), title: '', items: [], spend: [] });
+    allocs.forEach((a) => { if (a.calc) a.amount = calcAmount(a.calc, days.length); });
     return {
       id: id(t.id), name: String(t.name || 'Trip'), startDate: String(t.startDate || ''),
       base, currency, rates, ratesUpdated: String(t.ratesUpdated || ''), days,
@@ -173,7 +177,12 @@
     try { localStorage.setItem(STORE_KEY, JSON.stringify({ version: 2, trips: db.trips })); }
     catch (e) { toast('⚠️ Could not save (storage full or blocked)'); }
   }
+  // Per-day allocations follow the number of days in the itinerary
+  function calcAmount(calc, dayCount) { return Math.round(calc.perDay * dayCount * calc.people * 100) / 100; }
+  function syncAllocCalc(trip) { trip.allocs.forEach((a) => { if (a.calc) a.amount = calcAmount(a.calc, trip.days.length); }); }
+
   function save() {
+    db.trips.forEach(syncAllocCalc);
     // Remember when each trip was last edited on this phone (decides which copy wins when syncing)
     db.trips.forEach((t) => {
       const k = contentKey(t);
@@ -571,6 +580,12 @@
     </button>${extra}</li>`;
   }
 
+  // "₩ 30,000/day × 5 days × 2 people"
+  function calcText(trip, calc, code) {
+    const n = trip.days.length;
+    return `${fmtMoney(calc.perDay, code)}/day × ${plural(n, 'day', 'days')}${calc.people > 1 ? ` × ${calc.people} people` : ''}`;
+  }
+
   // How much of a spending goes to each allocation, in the spending's own currency
   function effectiveParts(s) {
     let rest = num(s.amount);
@@ -682,7 +697,7 @@
         ${trip.allocs.length ? `<ul class="spend-list">${trip.allocs.map((a) => moneyRow(trip, a, 'data-alloc', `${[
           a.item.toLowerCase() !== catOf(a.category).label.toLowerCase() ? esc(catOf(a.category).label) : '',
           a.forWho ? `for <b class="for-who">${esc(a.forWho)}</b>` : '',
-        ].filter(Boolean).join(' · ')}${allocBalanceHTML(trip, a)}`,
+        ].filter(Boolean).join(' · ')}${a.calc ? `<span class="calc-line">${esc(calcText(trip, a.calc, a.currency))}</span>` : ''}${allocBalanceHTML(trip, a)}`,
         `<button class="row-more" data-alloc-edit="${a.id}" aria-label="Edit ${esc(a.item)}">⋯</button>`)).join('')}</ul>`
           : '<div class="spend-empty">Set aside money for things like meals, lodging, transport and shopping.</div>'}
         <button class="btn add-row-btn" id="addAlloc">+ Add allocation</button>
@@ -1289,6 +1304,13 @@
     $('#payerLabel').textContent = kind === 'alloc' ? 'For who (optional)' : 'Who paid';
     f.paidBy.placeholder = kind === 'alloc' ? 'e.g. Lee — leave empty if shared' : 'Name';
     $('#spendDelete').style.display = sp ? '' : 'none';
+    // Optional "calculate per day / per person" (allocations only), folded away unless used
+    const calcMore = $('#calcMore');
+    calcMore.hidden = kind !== 'alloc';
+    calcMore.open = !!(sp && sp.calc);
+    f.perDay.value = sp && sp.calc ? sp.calc.perDay : '';
+    f.people.value = sp && sp.calc ? sp.calc.people : trip.travellers;
+    $('#calcDays').textContent = `${plural(trip.days.length, 'day', 'days')}`;
     // Optional "take from a budget allocation" (daily spending only), folded away unless used
     const more = $('#allocMore');
     more.hidden = kind !== 'spend' || !trip.allocs.length;
@@ -1313,11 +1335,37 @@
     renderPayerChips();
     fillSpendRate();
     if (kind === 'spend') renderAllocRows(); else { spendCtx.rows = null; $('#allocHint').innerHTML = ''; }
+    updateCalc();
     spendDialog.showModal();
     spendDialog.scrollTop = 0;
     if (!sp) setTimeout(() => f.what.focus(), 50);
   }
   const openSpendDialog = (trip, day, sp) => openMoneyDialog('spend', trip, day.spend, sp);
+
+  // ---- Allocation worked out per day / per person ----
+  function updateCalc() {
+    const f = spendForm.elements;
+    const { kind, trip } = spendCtx;
+    const on = kind === 'alloc' && num(f.perDay.value) > 0;
+    const code = f.currency.value;
+    $('#perDayLabel').textContent = `Amount per day${num(f.people.value) > 1 ? ', per person' : ''} (${sym(code)})`;
+    f.amount.readOnly = on;
+    f.amount.classList.toggle('calculated', on);
+    if (!on) { $('#calcResult').innerHTML = kind === 'alloc' ? '<span class="muted-note">Fill in an amount per day to work out the total.</span>' : ''; return; }
+    const calc = { perDay: num(f.perDay.value), people: Math.max(1, parseInt(f.people.value, 10) || 1) };
+    const total = calcAmount(calc, trip.days.length);
+    f.amount.value = total;
+    $('#calcResult').innerHTML = `${esc(calcText(trip, calc, code))} = <b>${esc(fmtMoney(total, code))}</b>`;
+    updateSpendPreview();
+  }
+  ['perDay', 'people'].forEach((n) => spendForm.elements[n].addEventListener('input', updateCalc));
+  spendForm.elements.currency.addEventListener('change', updateCalc);
+  $('#calcClear').addEventListener('click', () => {
+    spendForm.elements.perDay.value = '';
+    updateCalc();
+    $('#calcMore').open = false;
+    spendForm.elements.amount.focus();
+  });
 
   // ---- Taking a spending from one or more budget allocations ----
   // rows: [{ allocId, amount }]; the last row gets whatever is left of the price
@@ -1428,7 +1476,11 @@
     const rate = num(f.rate.value);
     if (currency !== trip.base && rate > 0) trip.rates[currency] = rate;
     const data = { item: itemName, amount: num(f.amount.value), currency, paidBy: kind === 'alloc' ? '' : f.paidBy.value.trim() };
-    if (kind === 'alloc') data.forWho = f.paidBy.value.trim();
+    if (kind === 'alloc') {
+      data.forWho = f.paidBy.value.trim();
+      data.calc = num(f.perDay.value) > 0 ? { perDay: num(f.perDay.value), people: Math.max(1, Math.min(99, parseInt(f.people.value, 10) || 1)) } : null;
+      if (data.calc) data.amount = calcAmount(data.calc, trip.days.length);
+    }
     if (kind === 'spend') {
       const rows = spendCtx.rows.filter((r) => r.allocId);
       const lastChosen = rows.length && rows[rows.length - 1] === spendCtx.rows[spendCtx.rows.length - 1];
