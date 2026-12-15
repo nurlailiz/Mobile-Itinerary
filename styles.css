@@ -583,6 +583,9 @@ body.page-home {
   background: var(--page); color: var(--text); color-scheme: light;
 }
 body.page-home .topbar { background: color-mix(in srgb, var(--page) 92%, transparent); }
+/* "My Trips" title in Mansalva (free font, SIL Open Font License — fonts/Mansalva-OFL.txt) */
+@font-face { font-family: 'Mansalva'; src: url('fonts/Mansalva.woff2') format('woff2'); font-display: swap; }
+body.page-home .topbar h1 { font-family: 'Mansalva', system-ui, sans-serif; font-weight: 400; font-size: 2rem; letter-spacing: .01em; line-height: 1.15; }
 body.page-home .topbar .icon-btn { background: #111816; color: #fff; box-shadow: none; }
 body.page-home .trip-card {
   background: #111816; color: #f4f7f6; box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
