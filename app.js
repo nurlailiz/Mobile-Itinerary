@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '2.9';
+  const APP_VERSION = '3.0';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -463,6 +463,7 @@
   // ---------- Home ----------
   function renderHome() {
     document.title = 'Swipe Itinerary';
+    document.body.classList.add('page-home'); // white page, black trip cards
     document.onkeydown = null;
     // Newest trip date first; trips without a start date yet (still being planned) on top
     const templates = db.trips.filter((t) => t.isTemplate);
@@ -522,7 +523,7 @@
           </button></li>`).join('')}
         </ul>` : ''}
       ${footerHTML()}
-      <button class="fab" id="newTrip" aria-label="New trip">+</button>
+      <button class="add-bar" id="newTrip" aria-label="Add a trip"><span>+</span></button>
     `;
     app.querySelectorAll('[data-trip]').forEach((b) => b.addEventListener('click', (e) => {
       const use = e.target.closest('[data-use-tpl]');
@@ -556,6 +557,7 @@
   // ---------- Trip ----------
   function renderTrip(trip) {
     document.title = `${trip.name} · Itinerary`;
+    document.body.classList.remove('page-home');
     try {
       if (!localStorage.getItem(STORE_KEY + '.swipeTip') && 'ontouchstart' in window) {
         localStorage.setItem(STORE_KEY + '.swipeTip', '1');

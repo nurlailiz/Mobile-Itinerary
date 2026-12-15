@@ -569,3 +569,44 @@ button.choice small { color: var(--muted); }
 #toast { white-space: normal; width: max-content; max-width: calc(100vw - 32px); text-align: center; border-radius: 18px; }
 .money-row .lbl { font-style: normal; }
 .money-row.compact .lbl { display: none; }
+
+/* ---------- My Trips page: white background, black trip cards, long + bar ---------- */
+body.page-home {
+  --bg: #ffffff; --surface: #f3f5f4; --surface-2: #eceff0; --text: #111816; --muted: #66706d; --line: #e2e6e5;
+  --brand: #0f766e; --brand-soft: #ccfbf1;
+  background: #ffffff; color: var(--text); color-scheme: light;
+}
+body.page-home .topbar { background: rgba(255, 255, 255, .92); }
+body.page-home .topbar .icon-btn { background: #111816; color: #fff; box-shadow: none; }
+body.page-home .trip-card {
+  background: #111816; color: #f4f7f6; box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
+}
+body.page-home .trip-card .meta { color: rgba(244, 247, 246, .68); }
+body.page-home .trip-card .money-row b { color: #fff; }
+body.page-home .trip-card::before { background: linear-gradient(#2dd4bf, #14b8a6); }
+body.page-home .shared-count { background: rgba(45, 212, 191, .16); color: #5eead4; }
+body.page-home .now-badge { background: #14532d; color: #bbf7d0; }
+body.page-home .soon-badge { background: rgba(45, 212, 191, .16); color: #5eead4; }
+/* finished trips: dark grey, stamp stays bright */
+body.page-home .trip-card.ended { background: #3a403e; box-shadow: none; }
+body.page-home .trip-card.ended::before { background: #7b8582; }
+body.page-home .stamp { color: #f87171; border-color: #f87171; outline-color: #f87171; mix-blend-mode: normal; }
+/* templates: black with a dashed purple edge */
+body.page-home .trip-card.template { background: #111816; border: 1.5px dashed #a855f7; box-shadow: none; }
+body.page-home .use-tpl { background: #2dd4bf; color: #042f2e; }
+body.page-home .sync-bar { background: #f3f5f4; box-shadow: none; }
+body.page-home .sync-bar.on { background: #f3f5f4; }
+
+/* the long + bar, always at the bottom of the screen */
+.add-bar {
+  position: fixed; z-index: 6; left: 50%; transform: translateX(-50%);
+  bottom: calc(14px + var(--safe-bottom)); width: calc(100% - 32px); max-width: 528px; height: 58px;
+  border: 0; border-radius: 18px; background: #111816; color: #fff;
+  display: grid; place-items: center; box-shadow: 0 10px 24px rgba(0, 0, 0, .22);
+}
+.add-bar span { font-size: 2rem; font-weight: 300; line-height: 1; }
+.add-bar:active { transform: translateX(-50%) scale(.98); }
+/* room so the last card and the footer are never hidden behind the bar */
+body.page-home .app-footer { padding: 24px 16px calc(92px + var(--safe-bottom)); }
+/* white ring keeps the bar distinct when a black card scrolls behind it */
+.add-bar { box-shadow: 0 0 0 5px #ffffff, 0 12px 28px rgba(0, 0, 0, .28); }
