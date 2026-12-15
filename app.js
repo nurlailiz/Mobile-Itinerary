@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '4.0';
+  const APP_VERSION = '4.1';
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -693,9 +693,10 @@
     if (ui.view === 'cards') wireDeck(trip, day, items);
     else {
       app.querySelectorAll('tr[data-item]').forEach((tr) => tr.addEventListener('click', (e) => {
-        const st = e.target.closest('[data-status]');
-        if (st) { setStatus(trip, items.find((x) => x.id === tr.dataset.item), st.dataset.status); return; }
-        openItemDialog(trip, day, items.find((x) => x.id === tr.dataset.item));
+        const it = items.find((x) => x.id === tr.dataset.item);
+        // one box per row: planned → ✓ done → ✕ didn't happen → planned …
+        if (e.target.closest('[data-cycle]')) { setStatus(trip, it, { '': 'done', done: 'skipped', skipped: '' }[it.status || ''], true); return; }
+        openItemDialog(trip, day, it);
       }));
       $('#sheetAdd')?.addEventListener('click', () => openItemDialog(trip, day));
     }
@@ -1052,9 +1053,9 @@
     };
   }
 
-  function setStatus(trip, it, status) {
+  function setStatus(trip, it, status, exact) {
     if (!it) return;
-    it.status = it.status === status ? '' : status;
+    it.status = exact || it.status !== status ? status : '';
     save(); renderTrip(trip);
     toast(it.status === 'done' ? `✓ Done: ${it.activity}` : it.status === 'skipped' ? `✕ Didn’t happen: ${it.activity}` : 'Back to planned');
   }
@@ -1067,7 +1068,8 @@
           <tbody>
             ${items.map((it) => {
               return `<tr data-item="${it.id}" class="${it.status}">
-                <td class="st-col">${statusButtons(it)}</td>
+                <td class="st-col"><button type="button" class="st-cycle ${it.status}" data-cycle
+                  aria-label="${it.status === 'done' ? 'Done' : it.status === 'skipped' ? 'Didn’t happen' : 'Planned'} — tap to change">${it.status === 'done' ? '✓' : it.status === 'skipped' ? '✕' : '<i></i>'}</button></td>
                 <td class="t">${esc(fmtTime(it.time) || '—')}${it.endTime ? `<br><small>→ ${esc(fmtTime(it.endTime))}</small>` : ''}</td>
                 <td class="act"><b>${esc(it.activity)}</b></td>
                 <td class="legs-cell">${it.legs.length ? it.legs.map((l, k) => `<div class="leg-line">${k ? '<i>↓</i>' : ''}${modeOf(l.mode).icon} ${legHTML(l)}</div>`).join('') : '—'}</td>
