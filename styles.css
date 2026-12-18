@@ -132,7 +132,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .toolbar .day-title button { flex: none; border: 0; background: none; padding: 4px 6px; color: var(--muted); font-size: .85rem; }
 .toolbar .day-progress { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seg { display: flex; background: var(--surface-2); border-radius: 999px; padding: 3px; }
-.seg button { border: 0; background: none; padding: 6px 12px; border-radius: 999px; font-size: .85rem; font-weight: 600; color: var(--muted); }
+.seg button { border: 0; background: none; padding: 6px 11px; border-radius: 999px; font-size: .85rem; font-weight: 600; color: var(--muted); }
 .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 
 /* ---------- Flashcard deck ---------- */
@@ -754,5 +754,70 @@ button.choice.big.primary small { color: rgba(255, 255, 255, .7); }
   .trip-main { padding-bottom: 0; }
   .trip-side { position: static; max-height: none; overflow: visible; margin-top: 20px; }
   .trip-main.ov-main { grid-column: main-start / main-end; }
+}
+
+/* ---------- 📍 Place (Google Maps search + pin) ---------- */
+.place-field .opt { font-weight: 500; color: var(--muted); }
+.place-search input { width: 100%; }
+.place-suggest { list-style: none; margin: 6px 0 0; padding: 4px; border-radius: 14px; background: var(--surface-2); max-height: 260px; overflow-y: auto; }
+.place-suggest button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 10px; }
+.place-suggest button:hover, .place-suggest button:focus-visible { background: var(--surface); }
+.place-suggest b { display: block; font-weight: 600; font-size: .92rem; }
+.place-suggest small { display: block; color: var(--muted); font-size: .78rem; }
+.place-suggest .note { padding: 8px 10px; font-size: .8rem; color: var(--muted); }
+.place-picked { margin-top: 8px; border-radius: 16px; background: var(--surface-2); padding: 10px 12px; }
+.place-head { display: flex; align-items: flex-start; gap: 8px; }
+.place-what { flex: 1; min-width: 0; }
+.place-what b { display: block; }
+.place-what small { display: block; color: var(--muted); font-size: .8rem; }
+.place-clear { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--surface); color: var(--muted); }
+.place-map { position: relative; height: 190px; margin-top: 10px; border-radius: 12px; overflow: hidden; background: var(--surface); }
+.place-canvas { position: absolute; inset: 0; }
+/* the pin is drawn on top of the map's centre; its tip marks the spot */
+.place-pin { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -32px 0 0 -13px; pointer-events: none; z-index: 1;
+  background: #ef4444; border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); transform-origin: 50% 50%;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, .35); }
+.place-picked .field-hint { display: block; margin-top: 6px; }
+.field-hint.warn { color: #d97706; }
+.place-link { color: var(--brand); text-decoration: none; font-weight: 600; }
+.place-link .ext { font-size: .8em; opacity: .7; }
+.place-addr { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; }
+.place-mini { display: block; margin-top: 3px; color: var(--brand); text-decoration: none; font-size: .9em; font-weight: 600; }
+
+/* ---------- 🗺️ Built-in map (Map view + Overview trip map) ---------- */
+.map-view { padding: 0 12px; }
+.trip-map { position: relative; height: 52vh; min-height: 280px; border-radius: 20px; overflow: hidden; background: var(--surface-2); box-shadow: var(--shadow); }
+.trip-map.small { height: 300px; min-height: 0; margin: 4px 12px 0; border-radius: 16px; box-shadow: none; }
+.map-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--muted); font-size: .9rem; }
+.map-empty { padding: 28px 18px; border-radius: 20px; background: var(--surface); text-align: center; color: var(--muted); line-height: 1.5; }
+.map-stops { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.map-stop { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; border: 0; border-radius: 14px; padding: 9px 12px; background: var(--surface); }
+.map-stop .stop-no { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: .85rem; color: #fff; background: var(--pin); }
+.map-stop.nopin .stop-no { color: var(--muted); }
+.map-stop .stop-what { min-width: 0; }
+.map-stop b { display: block; font-size: .92rem; }
+.map-stop small { display: block; color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-stop.nopin small { font-style: italic; }
+.map-stop.skipped b { text-decoration: line-through; color: var(--muted); }
+.map-stop.done .stop-no { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #16a34a; }
+/* numbered pin on the map; its tip is the exact spot */
+.map-pin { position: absolute; width: 30px; height: 30px; margin: -36px 0 0 -15px; padding: 0; border: 2.5px solid #fff; cursor: pointer;
+  background: var(--pin); border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 3px 8px rgba(0, 0, 0, .35); }
+.map-pin span { display: block; transform: rotate(45deg); color: #fff; font: 800 13px/25px system-ui, sans-serif; text-align: center; }
+.map-pin:hover { z-index: 2; filter: brightness(1.1); }
+.map-info { display: grid; gap: 3px; color: #13201d; font: 14px/1.35 system-ui, -apple-system, sans-serif; max-width: 220px; }
+.map-info small { font-weight: 700; font-size: .75rem; }
+.map-info .mi-place { color: #5b6b67; font-size: .82rem; }
+.map-info .mi-actions { display: flex; gap: 12px; align-items: center; margin-top: 4px; }
+.map-info a { color: #0f766e; font-weight: 700; text-decoration: none; }
+.map-info button { border: 0; background: #e6f4f1; color: #0f766e; font-weight: 700; border-radius: 999px; padding: 4px 12px; }
+.map-legend { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 14px; }
+.map-legend button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 4px 10px; background: var(--surface-2); font-size: .8rem; font-weight: 600; }
+.map-legend i { width: 10px; height: 10px; border-radius: 50%; }
+@media (min-width: 1000px) {
+  .trip-main .map-view { padding: 0; }
+  .trip-main .trip-map { height: 62vh; }
+  .ov-main > .map-section { grid-column: 1 / -1; }
+  .ov-main .trip-map.small { height: 380px; }
 }
 

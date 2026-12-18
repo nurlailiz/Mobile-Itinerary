@@ -38,6 +38,23 @@
         <input type="text" name="activity" required placeholder="e.g. Visit Fushimi Inari" autocomplete="off" />
       </label>
 
+      <!-- Optional place: search Google Maps, pick a result, fine-tune the pin by dragging the map -->
+      <div class="field place-field">
+        <span>📍 Place / landmark <small class="opt">(optional)</small></span>
+        <div class="place-search">
+          <input type="search" id="placeInput" placeholder="Search a place, e.g. Gyeongbokgung" autocomplete="off" enterkeyhint="search" />
+          <ul class="place-suggest" id="placeSuggest" hidden></ul>
+        </div>
+        <div class="place-picked" id="placePicked" hidden>
+          <div class="place-head">
+            <div class="place-what"><b id="placeName"></b><small id="placeAddr"></small></div>
+            <button type="button" class="place-clear" id="placeClear" aria-label="Remove place">✕</button>
+          </div>
+          <div class="place-map" id="placeMap" hidden><div class="place-canvas" id="placeCanvas"></div><i class="place-pin" aria-hidden="true"></i></div>
+          <small class="field-hint" id="placeHint"></small>
+        </div>
+      </div>
+
       <div class="field">
         <span>Transportation</span>
         <div id="legRows" class="leg-rows"></div>

@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '4.2';
+  const APP_VERSION = '4.3';
   // Laptop / wide browser window: days down the left, the day in the middle, spending on the right (see styles.css)
   const WIDE_QUERY = '(min-width: 1000px)';
   const isWide = () => !!(window.matchMedia && window.matchMedia(WIDE_QUERY).matches);
@@ -93,6 +93,22 @@
   /* Cleans a trip and upgrades older saved data:
    *  - v1 had one `fee` number per activity + a free-text currency symbol on the trip
    *  - now each activity has `fees: [{label, amount, currency}]` and each day has `spend: [...]` */
+  // 📍 { name, address, lat, lng, id } — lat/lng are null when the place was typed without picking a map result
+  function normalizePlace(p) {
+    if (!p || typeof p !== 'object') return null;
+    const name = String(p.name || '').trim();
+    if (!name) return null;
+    const lat = Number(p.lat), lng = Number(p.lng);
+    const ok = p.lat != null && p.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+    return { name, address: String(p.address || ''), lat: ok ? lat : null, lng: ok ? lng : null, id: String(p.id || '') };
+  }
+  // Opens the place in Google Maps (app on phones, website on laptops)
+  function mapsUrl(p) {
+    const q = p.lat != null && !p.id ? `${p.lat},${p.lng}` : [p.name, p.address].filter(Boolean).join(', ');
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}${p.id ? `&query_place_id=${encodeURIComponent(p.id)}` : ''}`;
+  }
+  const placeLink = (p, cls = 'place-link', itemId = '') => `<a class="${cls}" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener"${itemId ? ` data-map-item="${itemId}" title="Show on the map"` : ' title="Open in Google Maps"'}>📍 ${esc(p.name)}</a>`;
+
   function normalizeTrip(t, freshIds) {
     const id = (x) => (freshIds || !x ? uid() : String(x));
     const base = normCur(t.base) || 'MYR';
@@ -133,6 +149,8 @@
         remarks: String(it?.remarks || ''),
         // '' = planned, 'done' = ticked off, 'skipped' = didn't happen
         status: ['done', 'skipped'].includes(it?.status) ? it.status : '',
+        // optional 📍 place (only stored when set, so older trips stay exactly the same)
+        ...(normalizePlace(it?.place) ? { place: normalizePlace(it.place) } : {}),
       })),
       spend: (Array.isArray(d?.spend) ? d.spend : []).map((s) => ({
         id: id(s?.id), item: String(s?.item || 'Item'), amount: num(s?.amount),
@@ -493,7 +511,7 @@
   // ---------- Swipe left / right between Overview and the days ----------
   // Swipes that start on things that scroll sideways themselves (cards, day tabs, the sheet table,
   // chip rows) or on form fields are left alone. Near the left edge is left to the phone's own back gesture.
-  const SWIPE_IGNORE = '.deck, .day-tabs, .table-wrap, .chips, .suggest, .seg, .menu, input, select, textarea, dialog';
+  const SWIPE_IGNORE = '.trip-map, .deck, .day-tabs, .table-wrap, .chips, .suggest, .seg, .menu, input, select, textarea, dialog';
   function goToDay(trip, idx, dir) {
     ui.dayIndex[trip.id] = idx;
     renderTrip(trip);
@@ -677,10 +695,11 @@
         <div class="seg" role="tablist">
           <button class="${ui.view === 'cards' ? 'on' : ''}" data-view="cards">Cards</button>
           <button class="${ui.view === 'sheet' ? 'on' : ''}" data-view="sheet">Sheet</button>
+          <button class="${ui.view === 'map' ? 'on' : ''}" data-view="map">Map</button>
         </div>
       </div>
 
-      ${ui.view === 'cards' ? cardsHTML(trip, day, items) : sheetHTML(trip, items)}
+      ${ui.view === 'cards' ? cardsHTML(trip, day, items) : ui.view === 'map' ? dayMapHTML(trip, di, items) : sheetHTML(trip, items)}
       </div>
 
       <div class="trip-side">${spendHTML(trip, day)}</div>
@@ -707,8 +726,10 @@
 
     document.onkeydown = null;
     if (ui.view === 'cards') wireDeck(trip, day, items);
+    else if (ui.view === 'map') wireDayMap(trip, di, day, items);
     else {
       app.querySelectorAll('tr[data-item]').forEach((tr) => tr.addEventListener('click', (e) => {
+        if (e.target.closest('a[href]')) return; // 📍 opens the map
         const it = items.find((x) => x.id === tr.dataset.item);
         // one box per row: planned → ✓ done → ✕ didn't happen → planned …
         if (e.target.closest('[data-cycle]')) { setStatus(trip, it, { '': 'done', done: 'skipped', skipped: '' }[it.status || ''], true); return; }
@@ -717,6 +738,157 @@
       $('#sheetAdd')?.addEventListener('click', () => openItemDialog(trip, day));
     }
   }
+
+  // ---------- 🗺️ Built-in map: the itinerary's pinned places ----------
+  const DAY_COLORS = ['#0ea5e9', '#f97316', '#a855f7', '#22c55e', '#ef4444', '#eab308', '#ec4899', '#14b8a6', '#6366f1', '#84cc16'];
+  const dayColor = (i) => DAY_COLORS[i % DAY_COLORS.length];
+  const pinned = (it) => it.place && it.place.lat != null;
+  const DARK_MAP = [
+    { elementType: 'geometry', stylers: [{ color: '#1d2a26' }] },
+    { elementType: 'labels.text.stroke', stylers: [{ color: '#1d2a26' }] },
+    { elementType: 'labels.text.fill', stylers: [{ color: '#8fa39d' }] },
+    { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#33443f' }] },
+    { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#a9b8b3' }] },
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f2a33' }] },
+    { featureType: 'poi', elementType: 'geometry', stylers: [{ color: '#22302c' }] },
+    { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#1e3a2f' }] },
+    { featureType: 'transit', elementType: 'geometry', stylers: [{ color: '#2b3a36' }] },
+  ];
+
+  function dayMapHTML(trip, di, items) {
+    const any = items.some(pinned);
+    return `
+      <div class="map-view">
+        ${any ? '<div class="trip-map" id="dayMap"><div class="map-msg">Loading map…</div></div>'
+          : `<div class="map-empty">🗺️ No places pinned on this day yet.<br><small>Edit an activity and search a 📍 Place to see it here.</small></div>`}
+        <ol class="map-stops">
+          ${items.map((it, i) => `<li><button type="button" class="map-stop ${pinned(it) ? '' : 'nopin'} ${it.status}" data-stop="${it.id}">
+            <i class="stop-no" style="--pin:${pinned(it) ? dayColor(di) : 'var(--line)'}">${i + 1}</i>
+            <span class="stop-what"><b>${esc(it.activity)}</b><small>${it.time ? esc(fmtTime(it.time)) + ' · ' : ''}${it.place ? esc(it.place.name) + (pinned(it) ? '' : ' (not on the map)') : 'No place yet — tap to add'}</small></span>
+          </button></li>`).join('')}
+        </ol>
+      </div>`;
+  }
+  function tripMapHTML(trip) {
+    const days = trip.days.map((d, i) => ({ i, n: d.items.filter(pinned).length })).filter((x) => x.n);
+    return `<section class="spend map-section">
+      <div class="spend-head"><h2>🗺️ Trip map</h2><span class="muted-note">${days.length ? 'Pinned places, by day' : 'No places pinned yet'}</span></div>
+      ${days.length ? `<div class="trip-map small" id="tripMap"><div class="map-msg">Loading map…</div></div>
+        <div class="map-legend">${days.map((x) => `<button type="button" data-goday="${x.i}"><i style="background:${dayColor(x.i)}"></i>Day ${x.i + 1}</button>`).join('')}</div>`
+        : '<div class="spend-empty">Add a 📍 Place to activities (search it when editing an activity) and they will show here on one map.</div>'}
+    </section>`;
+  }
+
+  // Pins are small HTML buttons drawn on the map (numbered, coloured by day)
+  let PinOverlay = null;
+  function pinClass(OverlayView, LatLng) {
+    if (PinOverlay) return PinOverlay;
+    PinOverlay = class extends OverlayView {
+      constructor(pos, label, color, onTap) {
+        super();
+        this.pos = pos;
+        this.el = document.createElement('button');
+        this.el.type = 'button';
+        this.el.className = 'map-pin';
+        this.el.style.setProperty('--pin', color);
+        this.el.innerHTML = `<span>${esc(label)}</span>`;
+        this.el.addEventListener('click', (e) => { e.stopPropagation(); onTap(); });
+        OverlayView.preventMapHitsAndGesturesFrom(this.el);
+      }
+      onAdd() { this.getPanes().overlayMouseTarget.appendChild(this.el); }
+      draw() {
+        const pt = this.getProjection().fromLatLngToDivPixel(new LatLng(this.pos));
+        if (pt) { this.el.style.left = `${pt.x}px`; this.el.style.top = `${pt.y}px`; }
+      }
+      onRemove() { this.el.remove(); }
+    };
+    return PinOverlay;
+  }
+
+  // stops: [{ id, lat, lng, label, color, day, title, sub, place, line }] — line: stops with the same key are joined in order
+  async function drawMap(el, stops, onEdit) {
+    try {
+      await loadMaps();
+      const { Map, InfoWindow, Polyline, OverlayView } = await google.maps.importLibrary('maps');
+      const { LatLng, LatLngBounds, Size } = await google.maps.importLibrary('core');
+      if (!el.isConnected) return null; // page changed while loading
+      el.innerHTML = '';
+      const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+      const map = new Map(el, {
+        disableDefaultUI: true, zoomControl: true, fullscreenControl: true, gestureHandling: 'greedy', clickableIcons: false,
+        ...(dark ? { styles: DARK_MAP, backgroundColor: '#1d2a26' } : {}),
+      });
+      const info = new InfoWindow();
+      const Pin = pinClass(OverlayView, LatLng);
+      const open = (s) => {
+        const box = document.createElement('div');
+        box.className = 'map-info';
+        box.innerHTML = `<small style="color:${s.color}">${esc(s.sub)}</small><b>${esc(s.title)}</b>
+          <span class="mi-place">📍 ${esc(s.place.name)}</span>
+          <span class="mi-actions"><a href="${esc(mapsUrl(s.place))}" target="_blank" rel="noopener">Directions ↗</a>${onEdit ? '<button type="button">Edit</button>' : ''}</span>`;
+        box.querySelector('button')?.addEventListener('click', () => { info.close(); onEdit(s); });
+        info.setContent(box);
+        info.setPosition({ lat: s.lat, lng: s.lng });
+        info.setOptions({ pixelOffset: new Size(0, -30) });
+        info.open({ map });
+      };
+      stops.forEach((s) => new Pin({ lat: s.lat, lng: s.lng }, s.label, s.color, () => open(s)).setMap(map));
+      // a line through each day's stops, in order
+      const lines = {};
+      stops.forEach((s) => { (lines[s.line] = lines[s.line] || { color: s.color, path: [] }).path.push({ lat: s.lat, lng: s.lng }); });
+      Object.values(lines).filter((l) => l.path.length > 1).forEach((l) => new Polyline({
+        map, path: l.path, strokeColor: l.color, strokeOpacity: 0.75, strokeWeight: 3, clickable: false,
+      }));
+      if (stops.length === 1) { map.setCenter({ lat: stops[0].lat, lng: stops[0].lng }); map.setZoom(15); }
+      else {
+        const b = new LatLngBounds();
+        stops.forEach((s) => b.extend({ lat: s.lat, lng: s.lng }));
+        map.fitBounds(b, 48);
+      }
+      return { map, focus(id) { const s = stops.find((x) => x.id === id); if (s) { map.panTo({ lat: s.lat, lng: s.lng }); if (map.getZoom() < 14) map.setZoom(15); open(s); } } };
+    } catch (err) {
+      if (el.isConnected) el.innerHTML = `<div class="map-msg">${esc(mapsBroken || 'The map can\'t load right now (offline?).')}</div>`;
+      return null;
+    }
+  }
+
+  function wireDayMap(trip, di, day, items) {
+    const el = $('#dayMap');
+    const focusId = ui.mapFocus; ui.mapFocus = null;
+    const stops = items.map((it, i) => (pinned(it) ? {
+      id: it.id, lat: it.place.lat, lng: it.place.lng, label: String(i + 1), color: dayColor(di), line: 'day',
+      title: it.activity, sub: `Stop ${i + 1}${it.time ? ' · ' + fmtTime(it.time) : ''}`, place: it.place,
+    } : null)).filter(Boolean);
+    const ready = el ? drawMap(el, stops, (s) => openItemDialog(trip, day, items.find((x) => x.id === s.id))) : Promise.resolve(null);
+    ready.then((m) => { if (m && focusId) m.focus(focusId); });
+    app.querySelectorAll('[data-stop]').forEach((b) => b.addEventListener('click', () => {
+      const it = items.find((x) => x.id === b.dataset.stop);
+      if (!pinned(it)) { openItemDialog(trip, day, it); return; }
+      ready.then((m) => { if (m) { m.focus(it.id); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
+    }));
+  }
+  function wireTripMap(trip) {
+    const el = $('#tripMap');
+    if (!el) return;
+    const stops = trip.days.flatMap((d, di) => d.items.map((it, i) => (pinned(it) ? {
+      id: it.id, lat: it.place.lat, lng: it.place.lng, label: String(i + 1), color: dayColor(di), line: `d${di}`, di,
+      title: it.activity, sub: `Day ${di + 1} · Stop ${i + 1}${it.time ? ' · ' + fmtTime(it.time) : ''}`, place: it.place,
+    } : null)).filter(Boolean));
+    drawMap(el, stops, (s) => openItemDialog(trip, trip.days[s.di], trip.days[s.di].items.find((x) => x.id === s.id)));
+  }
+  // 📍 on a card or sheet row: show it on the built-in map (Map view of that day)
+  app.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-map-item]');
+    if (!a) return;
+    e.preventDefault();
+    const m = location.hash.match(/^#\/trip\/([\w-]+)/);
+    const trip = m && db.trips.find((t) => t.id === m[1]);
+    if (!trip) return;
+    ui.mapFocus = a.dataset.mapItem;
+    ui.view = 'map'; // just for now; the saved Cards / Sheet choice comes back next time
+    renderTrip(trip);
+    window.scrollTo(0, 0);
+  });
 
   function wireTripChrome(trip, di) {
     $('#back').addEventListener('click', () => { navigateTrip('#/', trip.id, 'close'); });
@@ -870,6 +1042,8 @@
         ${T.total.missing.size ? `<div class="warn" style="font-size:.82rem;margin-top:6px">* No exchange rate yet for ${esc([...T.total.missing].join(', '))} — not counted. <button class="link-btn" id="dashRates">Set rates</button></div>` : ''}
       </section>
 
+      ${tripMapHTML(trip)}
+
       <section class="spend">
         <div class="spend-head"><h2>✈️ Trip costs</h2><span class="muted-note">Flights, rentals, bookings…</span></div>
         ${trip.costs.length ? `<ul class="spend-list">${trip.costs.map((c) => moneyRow(trip, c, 'data-cost',
@@ -913,6 +1087,7 @@
       <button class="fab" id="addCostFab" aria-label="Add trip cost">+</button>
     `;
     wireTripChrome(trip, -1);
+    wireTripMap(trip);
     document.onkeydown = null;
     app.querySelectorAll('[data-trav]').forEach((b) => b.addEventListener('click', () => {
       trip.travellers = Math.max(1, Math.min(99, trip.travellers + Number(b.dataset.trav)));
@@ -975,6 +1150,12 @@
             <div class="time ${it.time ? '' : 'none'}">${it.time ? esc(fmtTime(it.time)) : 'Any time'}</div>
             ${it.endTime ? `<div class="until">until ${esc(fmtTime(it.endTime))}</div>` : ''}
             <div class="activity">${esc(it.activity)}</div>
+            ${it.place ? `<div class="row place-row">
+              <div class="ic">📍</div>
+              <div><div class="lbl">Place · tap to see it on the map</div>
+                <a class="val place-link" href="${esc(mapsUrl(it.place))}" target="_blank" rel="noopener" data-map-item="${it.id}">${esc(it.place.name)} <span class="ext">🗺️</span></a>
+                ${it.place.address ? `<small class="place-addr">${esc(it.place.address)}</small>` : ''}</div>
+            </div>` : ''}
             <div class="row">
               <div class="ic">${m.icon}</div>
               <div><div class="lbl">Transport${it.legs.length > 1 ? ' · ' + transferText(it.legs.length) : it.legs[0]?.mode ? ' · ' + esc(m.label) : ''}</div>
@@ -1046,6 +1227,7 @@
     }, { passive: true });
 
     cards.forEach((c, k) => c.addEventListener('click', (e) => {
+      if (e.target.closest('a[href]')) return; // 📍 opens the map
       const st = e.target.closest('[data-status]');
       if (st) { setStatus(trip, items.find((x) => x.id === c.dataset.item), st.dataset.status); return; }
       if (k !== current && !isWide()) { goTo(k); return; } // tapping a side card brings it to the front
@@ -1089,7 +1271,7 @@
                 <td class="st-col"><button type="button" class="st-cycle ${it.status}" data-cycle
                   aria-label="${it.status === 'done' ? 'Done' : it.status === 'skipped' ? 'Didn’t happen' : 'Planned'} — tap to change">${it.status === 'done' ? '✓' : it.status === 'skipped' ? '✕' : '<i></i>'}</button></td>
                 <td class="t">${esc(fmtTime(it.time) || '—')}${it.endTime ? `<br><small>→ ${esc(fmtTime(it.endTime))}</small>` : ''}</td>
-                <td class="act"><b>${esc(it.activity)}</b></td>
+                <td class="act"><b>${esc(it.activity)}</b>${it.place ? placeLink(it.place, 'place-mini', it.id) : ''}</td>
                 <td class="legs-cell">${it.legs.length ? it.legs.map((l, k) => `<div class="leg-line">${k ? '<i>↓</i>' : ''}${modeOf(l.mode).icon} ${legHTML(l)}</div>`).join('') : '—'}</td>
                 <td class="fee">${feesBlock(trip, it.fees, true)}</td>
                 <td class="rem">${esc(it.remarks || '')}</td>
@@ -1167,6 +1349,150 @@
   const itemDialog = $('#itemDialog');
   const itemForm = $('#itemForm');
   let itemCtx = null;
+
+  // ---------- 📍 Place search (Google Maps) ----------
+  // Browser key: safe to be visible, it only works from this app's website (restricted in Google Cloud).
+  const MAPS_KEY = 'AIzaSyCwVbjQ_17kvGyWu84s6z-_PzIR59_E_-M';
+  let placeDraft = null;   // the place being edited
+  let placeCtx = null;     // { trip, day } — used to search near the trip's other places
+  let mapsLoading = null;  // promise for the Maps code (loaded the first time it's needed)
+  let mapsBroken = '';     // why Maps can't be used (key refused, offline…)
+  let placeMap = null;     // one map, reused every time the editor opens
+  let placeToken = null;   // groups the typing + picking of one search (Google bills it as one)
+  let placeTimer = null;
+  let placeSeq = 0;
+  let placeResults = [];
+
+  function loadMaps() {
+    if (window.google?.maps?.importLibrary) return Promise.resolve(window.google.maps);
+    if (mapsLoading) return mapsLoading;
+    mapsLoading = new Promise((resolve, reject) => {
+      window.__mapsReady = () => resolve(window.google.maps);
+      window.gm_authFailure = () => {
+        mapsBroken = 'Google Maps refused the key for this website (check the key\'s website restriction).';
+        showPlaceHint(mapsBroken, true);
+      };
+      const s = document.createElement('script');
+      s.src = `https://maps.googleapis.com/maps/api/js?key=${MAPS_KEY}&v=weekly&loading=async&callback=__mapsReady`;
+      s.async = true;
+      s.onerror = () => { mapsLoading = null; s.remove(); reject(new Error('offline')); };
+      document.head.appendChild(s);
+    });
+    return mapsLoading;
+  }
+  const placeInput = $('#placeInput');
+  const placeSuggest = $('#placeSuggest');
+  function showPlaceHint(text, warn) {
+    const h = $('#placeHint');
+    h.textContent = text || '';
+    h.classList.toggle('warn', !!warn);
+  }
+  function resetPlaceSearch() {
+    placeInput.value = '';
+    placeSuggest.hidden = true; placeSuggest.innerHTML = '';
+    placeResults = []; placeToken = null; clearTimeout(placeTimer);
+  }
+  // Search near the places already pinned on this day / trip (so "Lotte Mart" finds the one in Seoul)
+  function placeBias() {
+    if (!placeCtx) return null;
+    const all = [...placeCtx.day.items, ...placeCtx.trip.days.flatMap((d) => d.items)];
+    const p = all.map((it) => it.place).find((x) => x && x.lat != null);
+    return p ? { center: { lat: p.lat, lng: p.lng }, radius: 50000 } : null;
+  }
+  function renderPlace() {
+    const p = placeDraft;
+    $('#placePicked').hidden = !p;
+    placeInput.placeholder = p ? 'Search to change the place' : 'Search a place, e.g. Gyeongbokgung';
+    if (!p) return;
+    $('#placeName').textContent = p.name;
+    $('#placeAddr').textContent = p.address || (p.lat == null ? 'Not pinned on the map — the map link will search for it' : '');
+    const mapBox = $('#placeMap');
+    mapBox.hidden = p.lat == null;
+    showPlaceHint(p.lat != null ? 'Drag the map to move the pin' : '');
+    if (p.lat == null) return;
+    loadMaps().then(async () => {
+      if (placeDraft !== p) return;
+      const { Map } = await google.maps.importLibrary('maps');
+      const center = { lat: p.lat, lng: p.lng };
+      if (!placeMap) {
+        placeMap = new Map($('#placeCanvas'), {
+          center, zoom: 16, disableDefaultUI: true, zoomControl: true, gestureHandling: 'greedy', clickableIcons: false,
+        });
+        // the pin stays in the middle; moving the map moves the place
+        placeMap.addListener('dragend', () => {
+          if (!placeDraft) return;
+          const c = placeMap.getCenter();
+          placeDraft.lat = Math.round(c.lat() * 1e6) / 1e6;
+          placeDraft.lng = Math.round(c.lng() * 1e6) / 1e6;
+          placeDraft.id = ''; // a moved pin is a custom spot, so the map link uses the exact point
+          showPlaceHint('📍 Pin moved — Save to keep it');
+        });
+      } else { placeMap.setCenter(center); placeMap.setZoom(16); }
+    }).catch(() => { mapBox.hidden = true; showPlaceHint(mapsBroken || 'Map can\'t load right now (offline?) — the place is still saved.', true); });
+  }
+  function renderSuggestions(list, note) {
+    placeResults = list;
+    placeSuggest.innerHTML = list.map((r, i) => `<li><button type="button" data-pick="${i}"><b>${esc(r.main)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</button></li>`).join('')
+      + (note ? `<li class="note">${esc(note)}</li>` : '');
+    placeSuggest.hidden = !list.length && !note;
+  }
+  async function searchPlaces(text) {
+    const seq = ++placeSeq;
+    if (mapsBroken) { renderSuggestions([], `${mapsBroken} Saved as typed.`); return; }
+    try {
+      await loadMaps();
+      const { AutocompleteSuggestion, AutocompleteSessionToken } = await google.maps.importLibrary('places');
+      if (!placeToken) placeToken = new AutocompleteSessionToken();
+      const req = { input: text, sessionToken: placeToken };
+      const bias = placeBias();
+      if (bias) req.locationBias = bias;
+      const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions(req);
+      if (seq !== placeSeq) return; // a newer search is on its way
+      const list = (suggestions || []).map((s) => s.placePrediction).filter(Boolean).slice(0, 6).map((pp) => ({
+        main: pp.mainText?.text || pp.text?.text || '', sub: pp.secondaryText?.text || '', pred: pp,
+      }));
+      renderSuggestions(list, list.length ? '' : 'No places found — it will be saved as typed.');
+    } catch (err) {
+      if (seq !== placeSeq) return;
+      renderSuggestions([], mapsBroken ? `${mapsBroken} Saved as typed.` : 'Place search isn\'t available right now — it will be saved as typed.');
+    }
+  }
+  async function pickPlace(r) {
+    placeSuggest.hidden = true;
+    showPlaceHint('Getting the place…');
+    try {
+      const place = r.pred.toPlace();
+      await place.fetchFields({ fields: ['displayName', 'formattedAddress', 'location'] });
+      placeDraft = normalizePlace({
+        name: place.displayName || r.main, address: place.formattedAddress || r.sub,
+        lat: place.location?.lat(), lng: place.location?.lng(), id: place.id,
+      });
+    } catch (err) {
+      placeDraft = normalizePlace({ name: r.main, address: r.sub });
+    }
+    placeToken = null; // this search is finished
+    placeInput.value = '';
+    // nothing written as the activity yet? use the place's name
+    const act = itemForm.elements.activity;
+    if (placeDraft && !act.value.trim()) act.value = placeDraft.name;
+    renderPlace();
+  }
+  placeInput.addEventListener('input', () => {
+    clearTimeout(placeTimer);
+    const text = placeInput.value.trim();
+    if (text.length < 2) { placeSeq++; renderSuggestions([]); return; }
+    placeTimer = setTimeout(() => searchPlaces(text), 300);
+  });
+  placeInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // don't save the whole form
+    if (placeResults[0]) pickPlace(placeResults[0]);
+  });
+  placeSuggest.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pick]');
+    if (b) pickPlace(placeResults[Number(b.dataset.pick)]);
+  });
+  $('#placeClear').addEventListener('click', () => { placeDraft = null; resetPlaceSearch(); renderPlace(); });
   let legDraft = [];
   let feeDraft = [];
 
@@ -1354,6 +1680,7 @@
       f.activity.value = item.activity || '';
       f.remarks.value = item.remarks || '';
       legDraft = item.legs.map((l) => ({ ...l }));
+      placeDraft = item.place ? { ...item.place } : null;
       feeDraft = item.fees.map((x) => ({ label: x.label, amount: String(x.amount), currency: x.currency }));
     } else {
       // Suggest a start time right after the last activity of the day
@@ -1361,12 +1688,16 @@
       f.time.value = last ? (last.endTime || last.time) : '';
       legDraft = [];
       feeDraft = [];
+      placeDraft = null;
     }
+    placeCtx = { trip, day };
+    resetPlaceSearch();
     if (!feeDraft.length) feeDraft.push({ label: '', amount: '', currency: trip.currency });
     if (!legDraft.length) legDraft.push({ mode: '', line: '', from: '', to: '', detail: '' });
     renderLegRows();
     renderFeeRows();
     itemDialog.showModal();
+    renderPlace();
     itemDialog.scrollTop = 0;
     if (!item) setTimeout(() => f.activity.focus(), 50);
   }
@@ -1385,9 +1716,13 @@
       legs: legDraft.map((l) => normalizeLeg({ ...l, detail: (l.detail || '').trim() })).filter((l) => l.mode || l.line || l.from || l.to || l.detail),
       fees, remarks: f.remarks.value.trim(),
     };
+    // a place typed but not picked from the list is kept by name (the map link then searches for it)
+    const typed = $('#placeInput').value.trim();
+    const place = normalizePlace(placeDraft || (typed ? { name: typed } : null));
     let target;
     if (item) { Object.assign(item, data); target = item; }
     else { target = { id: uid(), ...data }; day.items.push(target); }
+    if (place) target.place = place; else delete target.place;
     day.items = sortItems(day.items);
     ui.cardIndex[day.id] = day.items.indexOf(target);
     save();
@@ -1408,6 +1743,7 @@
   $('#itemDuplicate').addEventListener('click', () => {
     const { trip, day, item } = itemCtx;
     const copy = { ...item, id: uid(), legs: item.legs.map((l) => ({ ...l })), fees: item.fees.map((x) => ({ ...x, id: uid() })) };
+    if (item.place) copy.place = { ...item.place };
     day.items.splice(day.items.indexOf(item) + 1, 0, copy);
     day.items = sortItems(day.items);
     ui.cardIndex[day.id] = day.items.indexOf(copy);
@@ -2230,6 +2566,7 @@
     const lines = [`${trip.name} — Day ${i + 1}${date ? ' (' + fmtDate(date) + ')' : ''}${d.title ? ': ' + d.title : ''}`, ''];
     sortItems(d.items).forEach((it) => {
       lines.push(`${it.status === 'done' ? '✅ ' : it.status === 'skipped' ? '❌ ' : ''}${it.time ? fmtTime(it.time) + (it.endTime ? '–' + fmtTime(it.endTime) : '') : '•'}  ${it.activity}${it.status === 'skipped' ? ' (didn’t happen)' : ''}`);
+      if (it.place) lines.push(`   📍 ${it.place.name} — ${mapsUrl(it.place)}`);
       if (it.legs.length) lines.push(`   ${legsText(it.legs)}`);
       it.fees.forEach((f) => lines.push(`   🎫 ${f.label ? f.label + ': ' : ''}${fmtMoney(f.amount, f.currency)}`));
       if (it.remarks) lines.push(`   📝 ${it.remarks}`);

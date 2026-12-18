@@ -87,3 +87,11 @@ sw.js                 service worker for offline use
 manifest.webmanifest  install metadata
 icons/                app icons
 ```
+
+## 📍 Places & map (Google Maps)
+
+- When editing an activity, search a **Place / landmark** and pick a result; drag the small map to fine-tune the pin.
+- **Map** view (next to Cards / Sheet) shows the day's pinned places, numbered and joined in order. The Overview has a **Trip map** with every day's places, one colour per day.
+- Tapping 📍 on a card or sheet row opens the built-in map; each pin has **Directions ↗** (Google Maps) and **Edit**.
+- The Maps key (`MAPS_KEY` in `app.js`) is a browser key: keep it restricted in Google Cloud to this app's website and to the
+  *Maps JavaScript API* and *Places API (New)*. The map only loads when you open a map or search a place.
