@@ -805,12 +805,14 @@ button.choice.big.primary small { color: rgba(255, 255, 255, .7); }
   background: var(--pin); border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 3px 8px rgba(0, 0, 0, .35); }
 .map-pin span { display: block; transform: rotate(45deg); color: #fff; font: 800 13px/25px system-ui, sans-serif; text-align: center; }
 .map-pin:hover { z-index: 2; filter: brightness(1.1); }
-.map-info { display: grid; gap: 3px; color: #13201d; font: 14px/1.35 system-ui, -apple-system, sans-serif; max-width: 220px; }
+.map-info { position: relative; display: grid; gap: 3px; color: #13201d; font: 14px/1.35 system-ui, -apple-system, sans-serif; min-width: 200px; max-width: 240px; padding-right: 26px; }
+.map-info .mi-actions a, .map-info .mi-edit { white-space: nowrap; }
+.map-info .mi-close { position: absolute; top: -4px; right: -6px; width: 28px; height: 28px; border: 0; border-radius: 50%; padding: 0; background: #eef2f1; color: #5b6b67; font-size: .8rem; line-height: 28px; }
 .map-info small { font-weight: 700; font-size: .75rem; }
 .map-info .mi-place { color: #5b6b67; font-size: .82rem; }
 .map-info .mi-actions { display: flex; gap: 12px; align-items: center; margin-top: 4px; }
 .map-info a { color: #0f766e; font-weight: 700; text-decoration: none; }
-.map-info button { border: 0; background: #e6f4f1; color: #0f766e; font-weight: 700; border-radius: 999px; padding: 4px 12px; }
+.map-info .mi-edit { border: 0; background: #e6f4f1; color: #0f766e; font-weight: 700; border-radius: 999px; padding: 4px 12px; }
 .map-legend { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 14px; }
 .map-legend button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 4px 10px; background: var(--surface-2); font-size: .8rem; font-weight: 600; }
 .map-legend i { width: 10px; height: 10px; border-radius: 50%; }
