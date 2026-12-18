@@ -16,6 +16,43 @@
 <body>
   <div id="app"></div>
 
+  <!-- Map tab: save a place just for reference (not in the itinerary) -->
+  <dialog id="spotDialog" class="sheet">
+    <form id="spotForm" method="dialog">
+      <div class="sheet-handle" tabindex="-1" autofocus></div>
+      <h2 id="spotTitle">Save a place</h2>
+      <div class="field place-field">
+        <span>📍 Place *</span>
+        <div class="place-search">
+          <input type="search" id="spotInput" placeholder="Search a place, e.g. Gyeongbokgung" autocomplete="off" enterkeyhint="search" />
+          <ul class="place-suggest" id="spotSuggest" hidden></ul>
+        </div>
+        <div class="place-picked" id="spotPicked" hidden>
+          <div class="place-head">
+            <div class="place-what"><b id="spotName"></b><small id="spotAddr"></small></div>
+            <button type="button" class="place-clear" id="spotClear" aria-label="Remove place">✕</button>
+          </div>
+          <div class="place-map" id="spotMap" hidden><div class="place-canvas" id="spotCanvas"></div><i class="place-pin" aria-hidden="true"></i></div>
+          <small class="field-hint" id="spotHint"></small>
+        </div>
+      </div>
+      <div class="field">
+        <span>Category</span>
+        <div class="chips" id="spotCats"></div>
+      </div>
+      <label class="field">
+        <span>Note <small class="opt">(optional)</small></span>
+        <textarea name="note" rows="2" placeholder="e.g. Famous for honey butter bread · open till 10 PM"></textarea>
+      </label>
+      <div class="sheet-actions">
+        <button type="button" class="btn ghost danger" id="spotDelete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" id="spotCancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Activity ("row") editor -->
   <dialog id="itemDialog" class="sheet">
     <form id="itemForm" method="dialog">

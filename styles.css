@@ -821,3 +821,44 @@ button.choice.big.primary small { color: rgba(255, 255, 255, .7); }
   .ov-main .trip-map.small { height: 380px; }
 }
 
+/* ---------- 🗺️ Map tab ---------- */
+.map-main { display: block; padding: 0 12px; }
+.map-filters { padding: 2px 0 10px; }
+.map-filters .chip i { font-style: normal; font-weight: 700; color: var(--muted); margin-left: 2px; font-size: .8em; }
+.map-filters .chip:not(.on) { opacity: .55; text-decoration: line-through; }
+.trip-map.big { height: 58vh; }
+.map-main .map-legend { padding: 10px 0 0; }
+.map-main .spots { margin: 14px 0 0; }
+.spot-list li { display: flex; align-items: center; border-top: 1px solid var(--line); }
+.spot-list li.dim { opacity: .45; }
+.spot-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; border: 0; background: none; padding: 11px 6px 11px 16px; }
+.spot-row:active { background: var(--surface-2); }
+.spot-ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-size: 1.25rem; background: var(--surface-2); }
+.spot-row .what { min-width: 0; }
+.spot-row b { display: block; word-break: break-word; }
+.spot-row small { display: block; color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spot-list .row-more { margin-right: 6px; border-top: 0; align-self: stretch; }
+/* saved place pin: white bubble with the category emoji */
+.map-pin.spot { width: 34px; height: 34px; margin: -40px 0 0 -17px; background: #fff; border-color: #fff; }
+.map-pin.spot span { font-size: 17px; line-height: 29px; font-weight: 400; }
+#spotCats { flex-wrap: wrap; overflow: visible; }
+@media (min-width: 1000px) {
+  .trip-main.map-main {
+    grid-column: main-start / side-end; padding: 0;
+    display: grid; column-gap: 20px; align-items: start;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-areas: "filters filters" "map spots" "legend spots";
+  }
+  .map-main > .map-filters { grid-area: filters; }
+  .map-main > .trip-map { grid-area: map; height: calc(100vh - var(--topbar-h, 80px) - 150px); min-height: 420px; }
+  .map-main > .map-legend { grid-area: legend; }
+  .map-main > .spots { grid-area: spots; margin: 0; max-height: calc(100vh - var(--topbar-h, 80px) - 110px); overflow-y: auto; }
+  .map-main > .map-empty { grid-area: map; }
+}
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .trip-main.map-main { grid-column: main-start / main-end; grid-template-columns: minmax(0, 1fr); grid-template-areas: "filters" "map" "legend" "spots"; }
+  .map-main > .spots { max-height: none; margin-top: 16px; }
+}
+
+.spots .spend-head { flex-wrap: wrap; gap: 2px 10px; }
+.spots .spend-head h2 { white-space: nowrap; }
