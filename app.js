@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '4.7';
+  const APP_VERSION = '4.8';
   // Laptop / wide browser window: days down the left, the day in the middle, spending on the right (see styles.css)
   const WIDE_QUERY = '(min-width: 1000px)';
   const isWide = () => !!(window.matchMedia && window.matchMedia(WIDE_QUERY).matches);
@@ -849,19 +849,23 @@
         disableDefaultUI: true, zoomControl: true, fullscreenControl: true, gestureHandling: 'greedy', clickableIcons: false,
         ...(dark ? { styles: DARK_MAP, backgroundColor: '#1d2a26' } : {}),
       });
-      // no built-in header row (it showed up as an empty white strip); the pop-up has its own ✕ and tapping the map closes it
-      const info = new InfoWindow({ headerDisabled: true });
+      // no header row / ✕ (it showed up as an empty strip); tapping the map or another pin closes the pop-up
+      const info = new InfoWindow({ headerDisabled: true, minWidth: 190 });
       map.addListener('click', () => info.close());
+      // …and so does a tap anywhere else on the page (but not the list rows that open it)
+      const outside = (e) => {
+        if (!el.isConnected) { document.removeEventListener('click', outside, true); return; }
+        if (!e.target.closest('.map-info, .map-pin, [data-spot], [data-stop], [data-map-item]')) info.close();
+      };
+      document.addEventListener('click', outside, true);
       const Pin = pinClass(OverlayView, LatLng);
       const open = (s) => {
         const box = document.createElement('div');
         box.className = 'map-info';
         box.innerHTML = `<small style="color:${s.kind === 'spot' ? '#5b6b67' : s.color}">${esc(s.sub)}</small><b>${esc(s.title)}</b>
           ${s.kind === 'spot' ? (s.note ? `<span class="mi-place">${esc(s.note)}</span>` : '') : `<span class="mi-place">📍 ${esc(s.place.name)}</span>`}
-          <span class="mi-actions"><a href="${esc(mapsUrl(s.place))}" target="_blank" rel="noopener">Directions ↗</a>${onEdit ? '<button type="button" class="mi-edit">Edit</button>' : ''}</span>
-          <button type="button" class="mi-close" aria-label="Close">✕</button>`;
+          <span class="mi-actions"><a href="${esc(mapsUrl(s.place))}" target="_blank" rel="noopener">Directions ↗</a>${onEdit ? '<button type="button" class="mi-edit">Edit</button>' : ''}</span>`;
         box.querySelector('.mi-edit')?.addEventListener('click', () => { info.close(); onEdit(s); });
-        box.querySelector('.mi-close').addEventListener('click', () => info.close());
         info.setContent(box);
         info.setPosition({ lat: s.lat, lng: s.lng });
         info.setOptions({ pixelOffset: new Size(0, -30) });
