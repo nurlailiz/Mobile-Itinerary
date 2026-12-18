@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '4.4';
+  const APP_VERSION = '4.5';
   // Laptop / wide browser window: days down the left, the day in the middle, spending on the right (see styles.css)
   const WIDE_QUERY = '(min-width: 1000px)';
   const isWide = () => !!(window.matchMedia && window.matchMedia(WIDE_QUERY).matches);
@@ -109,17 +109,24 @@
   }
   const placeLink = (p, cls = 'place-link', itemId = '') => `<a class="${cls}" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener"${itemId ? ` data-map-item="${itemId}" title="Show on the map"` : ' title="Open in Google Maps"'}>📍 ${esc(p.name)}</a>`;
 
-  // Map tab: places saved just for reference, each with an emoji category
+  // Map tab: places saved just for reference, each with an emoji category.
+  // These are the starting categories; each trip can change them (trip.spotCats, only stored once changed).
   const SPOT_CATS = [
     { id: 'food', icon: '🍜', label: 'Food' },
     { id: 'cafe', icon: '☕', label: 'Café & dessert' },
     { id: 'shopping', icon: '🛍️', label: 'Shopping' },
     { id: 'attraction', icon: '🎡', label: 'Attraction' },
     { id: 'photo', icon: '📸', label: 'Photo spot' },
+    { id: 'prayer', icon: '🕌', label: 'Prayer place' },
     { id: 'stay', icon: '🏨', label: 'Stay' },
     { id: 'other', icon: '📌', label: 'Other' },
   ];
-  const spotCat = (id) => SPOT_CATS.find((c) => c.id === id) || SPOT_CATS[SPOT_CATS.length - 1];
+  const spotCats = (trip) => trip.spotCats || SPOT_CATS;
+  const spotCat = (trip, id) => spotCats(trip).find((c) => c.id === id) || { id, icon: '📌', label: 'Other' };
+  const catOrder = (trip, id) => { const i = spotCats(trip).findIndex((c) => c.id === id); return i < 0 ? 999 : i; };
+  // split text into characters, keeping each emoji whole (an emoji can be several code points)
+  const graphemes = (str) => (window.Intl?.Segmenter ? Array.from(new Intl.Segmenter().segment(String(str || '')), (g) => g.segment) : Array.from(String(str || '')));
+  const firstGrapheme = (str) => graphemes(String(str || '').trim())[0] || '';
   const spotPlace = (s) => ({ name: s.name, address: s.address, lat: s.lat, lng: s.lng, id: s.placeId });
 
   function normalizeTrip(t, freshIds) {
@@ -180,14 +187,19 @@
     // { id, name, address, lat, lng, placeId, cat, note } — only stored when there are some
     const spots = (Array.isArray(t.spots) ? t.spots : []).map((x) => {
       const pl = normalizePlace({ ...x, id: x?.placeId });
-      return pl && { id: id(x.id), name: pl.name, address: pl.address, lat: pl.lat, lng: pl.lng, placeId: pl.id, cat: spotCat(x.cat).id, note: String(x.note || '') };
+      return pl && { id: id(x.id), name: pl.name, address: pl.address, lat: pl.lat, lng: pl.lng, placeId: pl.id, cat: String(x.cat || 'other'), note: String(x.note || '') };
     }).filter(Boolean);
+    // the trip's own category list (ids stay the same, saved places point at them)
+    const cats = Array.isArray(t.spotCats) ? t.spotCats.map((c) => ({
+      id: String(c?.id || uid()), icon: firstGrapheme(c?.icon) || '📌', label: String(c?.label || '').trim().slice(0, 40) || 'Category',
+    })).filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i) : [];
     return {
       id: id(t.id), name: String(t.name || 'Trip'), startDate: String(t.startDate || ''),
       base, currency, rates, ratesUpdated: String(t.ratesUpdated || ''), days,
       costs: (Array.isArray(t.costs) ? t.costs : []).map(money),
       allocs,
       ...(spots.length ? { spots } : {}),
+      ...(cats.length ? { spotCats: cats } : {}),
       travellers: Math.max(1, Math.min(99, parseInt(t.travellers, 10) || 1)),
       lastPayer: String(t.lastPayer || ''), lastSpendCurrency: normCur(t.lastSpendCurrency) || '',
       // Online sharing: emails that can open this trip (empty = only on this phone so far)
@@ -901,11 +913,13 @@
   }
   // ---------- 🗺️ Map tab: the itinerary's places + saved places (food, shopping, attractions…) ----------
   function renderMapTab(trip, chrome) {
-    const spots = [...(trip.spots || [])].sort((a, b) => SPOT_CATS.indexOf(spotCat(a.cat)) - SPOT_CATS.indexOf(spotCat(b.cat)));
+    const spots = [...(trip.spots || [])].sort((a, b) => catOrder(trip, a.cat) - catOrder(trip, b.cat));
     const itinDays = trip.days.map((d, i) => ({ i, n: d.items.filter(pinned).length })).filter((x) => x.n);
     const itinN = itinDays.reduce((n, x) => n + x.n, 0);
     const hidden = ui.mapHidden[trip.id] || (ui.mapHidden[trip.id] = new Set());
-    const cats = SPOT_CATS.map((c) => ({ ...c, n: spots.filter((x) => x.cat === c.id).length })).filter((c) => c.n);
+    const known = new Set(spotCats(trip).map((c) => c.id));
+    const cats = [...spotCats(trip), ...[...new Set(spots.map((x) => x.cat))].filter((id) => !known.has(id)).map((id) => spotCat(trip, id))]
+      .map((c) => ({ ...c, n: spots.filter((x) => x.cat === c.id).length })).filter((c) => c.n);
     const onMap = itinN + spots.filter((x) => x.lat != null).length;
     app.innerHTML = `
       ${chrome}
@@ -918,11 +932,12 @@
         ${itinDays.length ? `<div class="map-legend">${itinDays.map((x) => `<button type="button" data-goday="${x.i}"><i style="background:${dayColor(x.i)}"></i>Day ${x.i + 1}</button>`).join('')}</div>` : ''}`
         : `<div class="map-empty">🗺️ Nothing on the map yet.<br><small>Save places you might visit with “+ Save a place”, or add a 📍 Place when editing an activity.</small></div>`}
         <section class="spend spots">
-          <div class="spend-head"><h2>📌 Saved places</h2><span class="muted-note">For reference — not in the itinerary</span></div>
+          <div class="spend-head"><h2>📌 Saved places</h2><button type="button" class="icon-btn head-more" id="spotMenu" aria-label="Saved places options">⋯</button></div>
+          <p class="spots-note">For reference — not in the itinerary</p>
           ${spots.length ? `<ul class="spend-list spot-list">${spots.map((x) => `<li class="${hidden.has(x.cat) ? 'dim' : ''}">
             <button type="button" class="spot-row" data-spot="${x.id}">
-              <span class="spot-ic">${spotCat(x.cat).icon}</span>
-              <span class="what"><b>${esc(x.name)}</b><small>${esc(x.note || x.address || spotCat(x.cat).label)}${x.lat == null ? ' · not on the map' : ''}</small></span>
+              <span class="spot-ic">${spotCat(trip, x.cat).icon}</span>
+              <span class="what"><b>${esc(x.name)}</b><small>${esc(x.note || x.address || spotCat(trip, x.cat).label)}${x.lat == null ? ' · not on the map' : ''}</small></span>
             </button>
             <button type="button" class="row-more" data-spot-edit="${x.id}" aria-label="Edit ${esc(x.name)}">⋯</button></li>`).join('')}</ul>`
             : '<div class="spend-empty">Pin restaurants, shops and sights you might want to visit. They show on the map with their emoji, separate from the itinerary.</div>'}
@@ -935,6 +950,10 @@
     wireTripChrome(trip, -2);
     document.onkeydown = null;
     $('#addSpot').addEventListener('click', () => openSpotDialog(trip));
+    $('#spotMenu').addEventListener('click', (e) => showMenu(e, [
+      { label: '🏷️ Edit categories', fn: () => openSpotCatsDialog(trip) },
+      { label: '＋ Save a place', fn: () => openSpotDialog(trip) },
+    ]));
     $('#addSpotFab').addEventListener('click', () => openSpotDialog(trip));
     app.querySelectorAll('[data-spot-edit]').forEach((b) => b.addEventListener('click', () => openSpotDialog(trip, spots.find((x) => x.id === b.dataset.spotEdit))));
     app.querySelectorAll('.map-legend [data-goday]').forEach((b) => b.addEventListener('click', () => {
@@ -947,8 +966,8 @@
         title: it.activity, sub: `Day ${di + 1} · Stop ${i + 1}${it.time ? ' · ' + fmtTime(it.time) : ''}`, place: it.place,
       } : null)).filter(Boolean)),
       ...spots.filter((x) => x.lat != null).map((x) => ({
-        id: x.id, lat: x.lat, lng: x.lng, label: spotCat(x.cat).icon, color: '#fff', group: x.cat, kind: 'spot',
-        title: x.name, sub: `${spotCat(x.cat).icon} ${spotCat(x.cat).label} · saved place`, note: x.note, place: spotPlace(x),
+        id: x.id, lat: x.lat, lng: x.lng, label: spotCat(trip, x.cat).icon, color: '#fff', group: x.cat, kind: 'spot',
+        title: x.name, sub: `${spotCat(trip, x.cat).icon} ${spotCat(trip, x.cat).label} · saved place`, note: x.note, place: spotPlace(x),
       })),
     ];
     const ready = el ? drawMap(el, stops, (st) => {
@@ -983,7 +1002,7 @@
     { input: 'spotInput', suggest: 'spotSuggest', picked: 'spotPicked', name: 'spotName', addr: 'spotAddr', map: 'spotMap', canvas: 'spotCanvas', hint: 'spotHint', clear: 'spotClear' },
   );
   function renderSpotCats() {
-    $('#spotCats').innerHTML = SPOT_CATS.map((c) => `<button type="button" class="chip ${c.id === spotCatSel ? 'on' : ''}" data-spotcat="${c.id}">${c.icon} ${esc(c.label)}</button>`).join('');
+    $('#spotCats').innerHTML = spotCats(spotCtx.trip).map((c) => `<button type="button" class="chip ${c.id === spotCatSel ? 'on' : ''}" data-spotcat="${c.id}">${c.icon} ${esc(c.label)}</button>`).join('');
   }
   $('#spotCats').addEventListener('click', (e) => {
     const b = e.target.closest('[data-spotcat]');
@@ -992,7 +1011,8 @@
   function openSpotDialog(trip, spot) {
     spotCtx = { trip, spot };
     spotForm.reset();
-    spotCatSel = spot?.cat || ui.lastSpotCat || 'food';
+    const ids = spotCats(trip).map((c) => c.id);
+    spotCatSel = spot?.cat || (ids.includes(ui.lastSpotCat) ? ui.lastSpotCat : ids[0]);
     renderSpotCats();
     $('#spotTitle').textContent = spot ? 'Edit saved place' : 'Save a place';
     $('#spotDelete').style.display = spot ? '' : 'none';
@@ -1015,9 +1035,88 @@
     save();
     spotDialog.close();
     renderTrip(trip);
-    toast(`${spotCat(spotCatSel).icon} ${live ? 'Saved' : 'Place saved'}`);
+    toast(`${spotCat(trip, spotCatSel).icon} ${live ? 'Saved' : 'Place saved'}`);
   });
   $('#spotCancel').addEventListener('click', () => spotDialog.close());
+  $('#spotCatsEdit').addEventListener('click', () => openSpotCatsDialog(spotCtx.trip));
+
+  // 🏷️ Edit the trip's saved-place categories: emoji + name, add, move up, delete
+  function openSpotCatsDialog(trip) {
+    const spots = trip.spots || [];
+    let draft = spotCats(trip).map((c) => ({ ...c }));
+    const count = (id) => spots.filter((x) => x.cat === id).length;
+    const dlg = popupSheet(`
+      <h2>🏷️ Place categories</h2>
+      <p class="muted-note">Tap an emoji to change it. Categories are shared with everyone on this trip.</p>
+      <div class="cat-rows" id="catRows"></div>
+      <button type="button" class="btn small dashed" data-act="add">+ Add category</button>
+      <div class="sheet-actions">
+        <button type="button" class="btn ghost" data-act="reset">Reset to default</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-act="cancel">Cancel</button>
+        <button type="button" class="btn primary" data-act="save">Save</button>
+      </div>`, (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      readRows();
+      const i = Number(b.dataset.i);
+      const act = b.dataset.act;
+      if (act === 'add') {
+        draft.push({ id: uid(), icon: '📌', label: '' });
+        paint();
+        dlg.querySelector('.cat-row:last-child .cat-name').focus();
+      } else if (act === 'up' && i > 0) {
+        [draft[i - 1], draft[i]] = [draft[i], draft[i - 1]]; paint();
+      } else if (act === 'del') {
+        if (draft.length < 2) { toast('Keep at least one category'); return; }
+        const n = count(draft[i].id);
+        const to = draft.find((c, k) => k !== i);
+        if (n && !confirm(`${plural(n, 'saved place uses', 'saved places use')} “${draft[i].label}”. ${n > 1 ? 'They' : 'It'} will move to “${to.label}”.`)) return;
+        draft.splice(i, 1); paint();
+      } else if (act === 'reset') {
+        if (!confirm('Go back to the default categories? Places in removed categories move to the first one.')) return;
+        draft = SPOT_CATS.map((c) => ({ ...c })); paint();
+      } else if (act === 'cancel') dlg.close();
+      else if (act === 'save') {
+        const list = draft.map((c) => ({ id: c.id, icon: firstGrapheme(c.icon) || '📌', label: c.label.trim().slice(0, 40) }))
+          .filter((c) => c.label || count(c.id))
+          .map((c) => ({ ...c, label: c.label || 'Category' }));
+        if (!list.length) { toast('Keep at least one category'); return; }
+        const ids = new Set(list.map((c) => c.id));
+        spots.forEach((x) => { if (!ids.has(x.cat)) x.cat = list[0].id; }); // places of removed categories
+        if (JSON.stringify(list) === JSON.stringify(SPOT_CATS)) delete trip.spotCats; else trip.spotCats = list;
+        save();
+        dlg.close();
+        renderTrip(trip);
+        if (spotDialog.open) renderSpotCats();
+        toast('🏷️ Categories saved');
+      }
+    });
+    dlg.classList.add('cats-dialog');
+    function readRows() {
+      dlg.querySelectorAll('.cat-row').forEach((r, k) => {
+        draft[k].icon = r.querySelector('.cat-emoji').value;
+        draft[k].label = r.querySelector('.cat-name').value;
+      });
+    }
+    function paint() {
+      dlg.querySelector('#catRows').innerHTML = draft.map((c, i) => `<div class="cat-row">
+        <input class="cat-emoji" value="${esc(c.icon)}" aria-label="Emoji for ${esc(c.label || 'new category')}" autocomplete="off" />
+        <input class="cat-name" value="${esc(c.label)}" placeholder="Name, e.g. Halal food" autocomplete="off" maxlength="40" />
+        ${count(c.id) ? `<span class="cat-n" title="Saved places in this category">${count(c.id)}</span>` : ''}
+        <button type="button" class="cat-btn" data-act="up" data-i="${i}" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button>
+        <button type="button" class="cat-btn" data-act="del" data-i="${i}" aria-label="Delete category">🗑</button>
+      </div>`).join('');
+    }
+    // the emoji box keeps one emoji: typing a new one replaces the old one
+    dlg.addEventListener('input', (e) => {
+      if (!e.target.classList.contains('cat-emoji')) return;
+      const g = graphemes(e.target.value);
+      if (g.length > 1) e.target.value = g[g.length - 1];
+    });
+    dlg.addEventListener('focusin', (e) => { if (e.target.classList.contains('cat-emoji')) e.target.select(); });
+    paint();
+  }
   $('#spotDelete').addEventListener('click', () => {
     const { trip, spot } = spotCtx;
     if (!confirm(`Remove "${spot.name}" from saved places?`)) return;

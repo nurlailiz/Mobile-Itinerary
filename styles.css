@@ -862,3 +862,19 @@ button.choice.big.primary small { color: rgba(255, 255, 255, .7); }
 
 .spots .spend-head { flex-wrap: wrap; gap: 2px 10px; }
 .spots .spend-head h2 { white-space: nowrap; }
+
+/* 🏷️ Editable saved-place categories */
+.spots .spend-head { align-items: center; }
+.spots .head-more { width: 36px; height: 36px; font-size: 1rem; background: var(--surface-2); box-shadow: none; }
+.spots-note { margin: -2px 16px 8px; font-size: .8rem; color: var(--muted); }
+.label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.label-row .link-btn { text-transform: none; letter-spacing: 0; font-size: .8rem; }
+.cat-rows { display: grid; gap: 8px; margin: 10px 0; }
+.cat-row { display: flex; align-items: center; gap: 6px; }
+.cat-row input { min-width: 0; }
+.cat-row .cat-emoji { flex: none; width: 48px; height: 44px; padding: 0; text-align: center; font-size: 1.4rem; }
+.cat-row .cat-name { flex: 1; }
+.cat-n { flex: none; min-width: 24px; padding: 2px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: .75rem; font-weight: 700; text-align: center; }
+.cat-btn { flex: none; width: 36px; height: 40px; border: 0; border-radius: 10px; background: var(--surface-2); color: var(--muted); }
+.cat-btn:disabled { opacity: .35; }
+
