@@ -6,7 +6,7 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '4.6';
+  const APP_VERSION = '4.7';
   // Laptop / wide browser window: days down the left, the day in the middle, spending on the right (see styles.css)
   const WIDE_QUERY = '(min-width: 1000px)';
   const isWide = () => !!(window.matchMedia && window.matchMedia(WIDE_QUERY).matches);
@@ -971,7 +971,7 @@
       } : null)).filter(Boolean)),
       ...spots.filter((x) => x.lat != null).map((x) => ({
         id: x.id, lat: x.lat, lng: x.lng, label: spotCat(trip, x.cat).icon, color: '#fff', group: x.cat, kind: 'spot',
-        title: x.name, sub: `${spotCat(trip, x.cat).icon} ${spotCat(trip, x.cat).label} · saved place`, note: x.note, place: spotPlace(x),
+        title: x.name, sub: `${spotCat(trip, x.cat).icon} ${spotCat(trip, x.cat).label}`, note: x.note, place: spotPlace(x),
       })),
     ];
     const ready = el ? drawMap(el, stops, (st) => {
