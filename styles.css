@@ -541,9 +541,11 @@ input.calculated { background: var(--surface-2); color: var(--muted); }
 /* Slide in when swiping between days */
 @keyframes slide-from-right { from { transform: translateX(36px); opacity: 0; } }
 @keyframes slide-from-left { from { transform: translateX(-36px); opacity: 0; } }
-#app[data-slide="left"] > :not(.topbar):not(.day-tabs):not(.fab):not(.menu) { animation: slide-from-right .22s ease-out; }
-#app[data-slide="right"] > :not(.topbar):not(.day-tabs):not(.fab):not(.menu) { animation: slide-from-left .22s ease-out; }
-@media (prefers-reduced-motion: reduce) { #app[data-slide] > * { animation: none !important; } }
+#app[data-slide="left"] > :not(.topbar):not(.day-tabs):not(.fab):not(.menu):not(.trip-main):not(.trip-side),
+#app[data-slide="left"] > :is(.trip-main, .trip-side) > * { animation: slide-from-right .22s ease-out; }
+#app[data-slide="right"] > :not(.topbar):not(.day-tabs):not(.fab):not(.menu):not(.trip-main):not(.trip-side),
+#app[data-slide="right"] > :is(.trip-main, .trip-side) > * { animation: slide-from-left .22s ease-out; }
+@media (prefers-reduced-motion: reduce) { #app[data-slide] > *, #app[data-slide] > * > * { animation: none !important; } }
 
 /* Opening a trip: the tapped card lifts up, then the trip page slides in from the right */
 .trip-card { transition: transform .26s ease-out, box-shadow .26s ease-out; }
@@ -671,3 +673,86 @@ button.choice.big.primary small { color: rgba(255, 255, 255, .7); }
 .tpl-row .choice { flex: 1; min-width: 0; }
 .tpl-row .choice b { overflow: hidden; text-overflow: ellipsis; }
 .tpl-edit { flex: none; width: 48px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--muted); font-size: 1.1rem; }
+
+/* ---------- Laptop / wide window (1000px+): days down the left, the day in the middle, spending on the right ---------- */
+/* On phones these two wrappers don't change anything */
+.trip-main, .trip-side { display: contents; }
+.rail-extra { display: none; }
+@media (min-width: 1000px) {
+  body:not(.page-home) #app {
+    max-width: 1500px; padding: 0 24px 0 0 !important; display: grid; column-gap: 24px;
+    grid-template-columns: 230px minmax(0, 1fr) 330px;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "rail top top" "rail main side" "rail foot foot";
+  }
+  body:not(.page-home) .topbar {
+    grid-area: top; position: sticky; top: 0; left: auto; transform: none; width: auto; max-width: none;
+    padding: 18px 0 14px; border-bottom: 1px solid var(--line); margin-bottom: 18px;
+    background: var(--bg); backdrop-filter: none;
+  }
+  body:not(.page-home) .topbar h1 { font-size: 1.45rem; }
+  body:not(.page-home) .topbar h1 small { font-size: .85rem; }
+
+  /* the day tabs become the list on the left */
+  .day-tabs {
+    grid-area: rail; position: sticky; top: 0; height: 100vh; align-self: start;
+    flex-direction: column; gap: 4px; overflow-x: hidden; overflow-y: auto; scroll-snap-type: none;
+    padding: 18px 12px; background: var(--surface); border-right: 1px solid var(--line);
+  }
+  .day-tab { width: 100%; background: transparent; box-shadow: none; padding: 10px 12px; border-radius: 14px; }
+  .day-tab:hover:not(.active) { background: var(--surface-2); }
+  .day-tab.overview { margin-bottom: 6px; }
+  .day-tab.add { text-align: center; border: 1.5px dashed var(--line); margin-top: 6px; }
+  .day-tab .rail-extra { display: block; font-style: normal; font-size: .78rem; color: var(--muted); margin-top: 2px; }
+  .day-tab .rail-extra > span { display: block; }
+  .day-tab .rail-title { color: var(--text); font-weight: 600; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .day-tab.active .rail-extra, .day-tab.active .rail-title { color: inherit; opacity: .85; }
+  .rail-meter { display: block; height: 4px; border-radius: 4px; background: var(--surface-2); margin-top: 6px; overflow: hidden; }
+  .rail-meter > i { display: block; height: 100%; background: var(--brand); }
+  .day-tab.active .rail-meter { background: rgba(0, 0, 0, .15); }
+  .day-tab.active .rail-meter > i { background: currentColor; }
+
+  .trip-main { display: block; grid-area: main; min-width: 0; padding-bottom: 40px; }
+  .trip-side { display: block; grid-area: side; align-self: start; position: sticky; top: calc(var(--topbar-h, 80px) + 18px); max-height: calc(100vh - var(--topbar-h, 80px) - 36px); overflow-y: auto; border-radius: 22px; }
+  .trip-side .spend { margin: 0; }
+  body:not(.page-home) .app-footer { grid-area: foot; }
+  /* no floating + on laptops: "+ Add row" / the add card / "+ Add trip cost" do the same and it covered the spending panel */
+  body:not(.page-home) .fab { display: none; }
+  .trip-main .toolbar { padding: 0 2px 12px; }
+  .trip-main .toolbar .day-title { font-size: 1.15rem; }
+
+  /* the sheet uses the full width (scrolls sideways only if the window is very narrow) */
+  .trip-main .table-wrap { margin: 0; }
+  .trip-main table { min-width: 0; font-size: .86rem; }
+  .trip-main .legs-cell .leg-line { max-width: 210px; }
+  .trip-main td.rem { max-width: none; min-width: 130px; }
+  .trip-main .add-row-btn { margin: 12px 0 0; width: 100%; }
+
+  /* the cards sit in a grid instead of a swipe deck */
+  .trip-main .deck { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; overflow: visible; padding: 0; scroll-snap-type: none; }
+  .trip-main .card { transform: none; opacity: 1; min-height: 0; padding: 18px 18px 14px; border-radius: 22px; }
+  .trip-main .card .time { font-size: 1.9rem; }
+  .trip-main .card .activity { font-size: 1.15rem; margin: 6px 0 10px; }
+  .trip-main .card .row { padding: 9px 0; }
+  .trip-main .card .hint { display: none; }
+  .trip-main .card.add-card { min-height: 180px; }
+  .trip-main .deck-nav { display: none; }
+
+  /* Overview: uses the middle and right columns, sections side by side */
+  .trip-main.ov-main { grid-column: main-start / side-end; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+  .ov-main > .dash-hero { grid-column: 1 / -1; margin: 0; }
+  .ov-main > .spend { margin: 0; }
+  .ov-main .tpl-banner { grid-column: 1 / -1; }
+}
+/* smaller laptops (1000–1279px): spending goes under the day instead of beside it */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  body:not(.page-home) #app {
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas: "rail top" "rail main" "rail side" "rail foot";
+  }
+  .trip-main { padding-bottom: 0; }
+  .trip-side { position: static; max-height: none; overflow: visible; margin-top: 20px; }
+  .trip-main.ov-main { grid-column: main-start / main-end; }
+}
+

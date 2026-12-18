@@ -6,7 +6,10 @@
   const STORE_KEY = 'swipe-itinerary.v1'; // keep the same key so existing trips survive updates
   // App version shown in the footer. Goes up by 0.1 with every release; keep it equal to the
   // number in sw.js (CACHE = 'swipe-itinerary-v…') so phones pick up the new files.
-  const APP_VERSION = '4.1';
+  const APP_VERSION = '4.2';
+  // Laptop / wide browser window: days down the left, the day in the middle, spending on the right (see styles.css)
+  const WIDE_QUERY = '(min-width: 1000px)';
+  const isWide = () => !!(window.matchMedia && window.matchMedia(WIDE_QUERY).matches);
   const footerHTML = () => `<footer class="app-footer">Swipe Itinerary · v${APP_VERSION}</footer>`;
 
   const MODES = [
@@ -196,7 +199,8 @@
 
   // UI state that does not need persisting
   const ui = {
-    view: (() => { try { return localStorage.getItem(STORE_KEY + '.view') || 'cards'; } catch (e) { return 'cards'; } })(), // 'cards' | 'sheet'
+    // 'cards' | 'sheet' — laptops start on the sheet, phones on the cards
+    view: (() => { const d = isWide() ? 'sheet' : 'cards'; try { return localStorage.getItem(STORE_KEY + '.view') || d; } catch (e) { return d; } })(),
     dayIndex: {},      // tripId -> active day index
     cardIndex: {},     // dayId  -> active card index
   };
@@ -429,6 +433,7 @@
   function fitTopbar() {
     const bar = app.querySelector('.topbar');
     app.style.paddingTop = bar ? `${bar.offsetHeight}px` : '';
+    app.style.setProperty('--topbar-h', bar ? `${bar.offsetHeight}px` : '0px'); // laptop layout: sticky table header sits under it
   }
   new MutationObserver(() => {
     const bar = app.querySelector(':scope > .topbar');
@@ -442,6 +447,11 @@
     else renderHome();
   }
   window.addEventListener('hashchange', route);
+  if (window.matchMedia) {
+    const mq = window.matchMedia(WIDE_QUERY);
+    const onWide = () => { if (!document.querySelector('dialog[open]')) route(); };
+    if (mq.addEventListener) mq.addEventListener('change', onWide); else if (mq.addListener) mq.addListener(onWide);
+  }
 
   // ---------- Opening a trip: the tapped card lifts up, then the trip page slides in from the right ----------
   // ‹ slides the trip page back out and the card settles back into the list.
@@ -635,6 +645,10 @@
           <button class="day-tab ${i === di ? 'active' : ''} ${timing.state === 'ongoing' && timing.index === i ? 'today' : ''}" data-day="${i}">
             <b>Day ${i + 1}${timing.state === 'ongoing' && timing.index === i ? ' <i class="today-dot">Today</i>' : ''}</b>
             <span>${esc(fmtDate(dayDate(trip, i)) || d.title || plural(d.items.length, 'item', 'items'))}</span>
+            ${(() => { // only shown in the laptop layout's day list
+              const pr = dayProgress(d.items);
+              return `<em class="rail-extra">${d.title ? `<span class="rail-title">${esc(d.title)}</span>` : ''}<span class="rail-progress">${pr.total ? `✓ ${pr.done}/${pr.total} done` : plural(d.items.length, 'activity', 'activities')}</span>${pr.total ? `<i class="rail-meter"><i style="width:${(pr.done / pr.total) * 100}%"></i></i>` : ''}</em>`;
+            })()}
           </button>`).join('')}
         <button class="day-tab add" id="addDay" aria-label="Add day">+</button>
       </nav>`;
@@ -651,6 +665,7 @@
     app.innerHTML = `
       ${chrome}
 
+      <div class="trip-main">
       <div class="toolbar">
         <div class="day-title">
           <div class="dt-row">
@@ -666,8 +681,9 @@
       </div>
 
       ${ui.view === 'cards' ? cardsHTML(trip, day, items) : sheetHTML(trip, items)}
+      </div>
 
-      ${spendHTML(trip, day)}
+      <div class="trip-side">${spendHTML(trip, day)}</div>
       ${footerHTML()}
 
       <button class="fab" id="addItem" aria-label="Add activity">+</button>
@@ -706,7 +722,7 @@
     $('#back').addEventListener('click', () => { navigateTrip('#/', trip.id, 'close'); });
     // templates: a note under the tabs with a shortcut to start a trip from it
     if (trip.isTemplate && !app.querySelector('.tpl-banner')) {
-      app.querySelector('#dayTabs').insertAdjacentHTML('afterend', `<div class="tpl-banner">📑 This is a template — editing it doesn't change your trips.
+      app.querySelector('.trip-main').insertAdjacentHTML('afterbegin', `<div class="tpl-banner">📑 This is a template — editing it doesn't change your trips.
         <button type="button" class="link-btn" id="useThisTpl">＋ Start a trip from it</button></div>`);
       $('#useThisTpl').addEventListener('click', () => openTripDialog(null, trip));
     }
@@ -834,6 +850,7 @@
     app.innerHTML = `
       ${chrome}
 
+      <div class="trip-main ov-main">
       <section class="dash-hero">
         <div class="lbl">Estimated total trip cost</div>
         <div class="big">${esc(fmtBase(trip, T.total))}</div>
@@ -890,6 +907,7 @@
           </button></li>`).join('')}
         </ul>
       </section>
+      </div>
       ${footerHTML()}
 
       <button class="fab" id="addCostFab" aria-label="Add trip cost">+</button>
@@ -1030,7 +1048,7 @@
     cards.forEach((c, k) => c.addEventListener('click', (e) => {
       const st = e.target.closest('[data-status]');
       if (st) { setStatus(trip, items.find((x) => x.id === c.dataset.item), st.dataset.status); return; }
-      if (k !== current) { goTo(k); return; } // tapping a side card brings it to the front
+      if (k !== current && !isWide()) { goTo(k); return; } // tapping a side card brings it to the front
       if (c.id === 'deckAdd') openItemDialog(trip, day);
       else openItemDialog(trip, day, items.find((x) => x.id === c.dataset.item));
     }));
